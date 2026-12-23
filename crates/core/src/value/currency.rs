@@ -1,10 +1,12 @@
 //! The money a number is an amount of.
 
-/// Every way to write one currency. A sign that several countries use stands only for itself.
+/// Every way to write one currency. A sign that several countries use stands only for itself. The
+/// first one that fits counts, so `R$` stands before `$`.
 const CURRENCIES: [&[&str]; 22] = [
     &["z\u{142}", "PLN"],
     &["\u{20AC}", "EUR"],
-    &["$", "USD"],
+    &["R$", "BRL"],
+    &["US$", "$", "USD"],
     &["\u{A3}", "GBP"],
     &["CHF"],
     &["K\u{10D}", "CZK"],
@@ -23,7 +25,6 @@ const CURRENCIES: [&[&str]; 22] = [
     &["BGN"],
     &["CAD"],
     &["AUD"],
-    &["R$", "BRL"],
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,4 +56,21 @@ fn find<'a>(cut: impl Fn(&str) -> Option<(&'a str, &'a str)>) -> Option<(Currenc
         part.eq_ignore_ascii_case(name)
             .then_some((Currency(currency), rest.trim()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::format;
+
+    #[test]
+    fn every_currency_is_known_on_both_sides_of_a_number() {
+        for (currency, names) in CURRENCIES.iter().enumerate() {
+            for name in *names {
+                let expected = Some((Currency(currency), "5"));
+                assert_eq!(Currency::before(&format!("{name} 5")), expected, "{name} 5");
+                assert_eq!(Currency::after(&format!("5 {name}")), expected, "5 {name}");
+            }
+        }
+    }
 }
