@@ -32,6 +32,6 @@
     "active": false,
     "publisher": "DonislawDev",
     "copyright": "Copyright \u00a9 2026 DonislawDev. GPL-3.0-only",
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"]
   }
 }

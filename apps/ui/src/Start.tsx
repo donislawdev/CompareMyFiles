@@ -14,7 +14,7 @@ function engineLine(say: Say, engine: EngineState): string {
 }
 
 /** The first screen. It only shows what it is given, so every state can be drawn in a test. */
-export function Start({ say, engine }: { say: Say; engine: EngineState }) {
+export function Start({ say, engine }: Readonly<{ say: Say; engine: EngineState }>) {
   return (
     <main className="start">
       <h1>{say("app.name")}</h1>

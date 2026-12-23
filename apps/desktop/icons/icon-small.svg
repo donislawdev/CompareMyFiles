@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- The same two peas for 32 pixels and less: a heavier outline, a larger eye, no shading. -->
+  <defs>
+    <path id="pea" d="M-6-96C32-99 55-72 47-42C42-22 33-16 33 1C33 18 43 24 47 43C54 74 31 98-7 97C-44 95-60 49-60 1C-60-48-44-93-6-96Z"/>
+  </defs>
+  <g transform="translate(74.1 127.6) scale(1 1.15)">
+    <use href="#pea" fill="#f4e0b9"/>
+    <path d="M33 1C33 18 43 24 46 42C30 54-4 48-12 22C-16 8-16-8-11-22C-3-48 32-53 46-41C41-20 33-15 33 1Z" fill="#2b211b"/>
+    <use href="#pea" fill="none" stroke="#5b3a1e" stroke-width="19" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(193.1 127.6) scale(1 1.15)">
+    <use href="#pea" fill="#f4e0b9"/>
+    <path d="M33 1C33 18 43 24 46 42C30 54-4 48-12 22C-16 8-16-8-11-22C-3-48 32-53 46-41C41-20 33-15 33 1Z" fill="#f08a12"/>
+    <use href="#pea" fill="none" stroke="#5b3a1e" stroke-width="19" stroke-linejoin="round"/>
+  </g>
+</svg>

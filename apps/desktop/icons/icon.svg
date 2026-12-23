@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Two black-eyed peas, the same apart from the eye. Used from 36 pixels up, icon-small.svg below. -->
+  <defs>
+    <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbeed3"/>
+      <stop offset="1" stop-color="#e3c391"/>
+    </linearGradient>
+    <path id="pea" d="M-6-96C32-99 55-72 47-42C42-22 33-16 33 1C33 18 43 24 47 43C54 74 31 98-7 97C-44 95-60 49-60 1C-60-48-44-93-6-96Z"/>
+  </defs>
+  <g transform="translate(73.2 128) rotate(12) scale(0.98 1.03)">
+    <use href="#pea" fill="url(#skin)"/>
+    <path d="M-20-80C-41-70-48-36-47-6C-46 4-37 3-37-7C-38-34-31-56-13-69C-5-76-11-84-20-80Z" fill="#fffaf0" opacity=".85"/>
+    <path d="M33 1C33 18 43 24 46 40C34 48 9 42 1 22C-3 8-3-8 2-21C11-41 36-46 46-39C41-20 33-15 33 1Z" fill="#2b211b"/>
+    <ellipse cx="19" cy="1" rx="6.5" ry="15" fill="#fbeed3"/>
+    <use href="#pea" fill="none" stroke="#5b3a1e" stroke-width="13" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(186.2 128) rotate(12) scale(0.98 1.03)">
+    <use href="#pea" fill="url(#skin)"/>
+    <path d="M-20-80C-41-70-48-36-47-6C-46 4-37 3-37-7C-38-34-31-56-13-69C-5-76-11-84-20-80Z" fill="#fffaf0" opacity=".85"/>
+    <path d="M33 1C33 18 43 24 46 40C34 48 9 42 1 22C-3 8-3-8 2-21C11-41 36-46 46-39C41-20 33-15 33 1Z" fill="#f08a12"/>
+    <ellipse cx="19" cy="1" rx="6.5" ry="15" fill="#fff3dd"/>
+    <use href="#pea" fill="none" stroke="#5b3a1e" stroke-width="13" stroke-linejoin="round"/>
+  </g>
+</svg>
