@@ -22,7 +22,7 @@ jobs:
         # macOS is checked every week and when somebody starts this by hand. Its runners can take
         # longer to come than all the rest takes, or never come, and a change would wait for them.
         os: >-
-          ${{ fromJSON(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
           && '["ubuntu-24.04", "windows-latest", "macos-latest"]'
           || '["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
