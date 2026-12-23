@@ -54,6 +54,8 @@ print_stderr = "warn"
 significant_drop_in_scrutinee = "warn"
 # `_ =>` where one variant is left, so a variant added later is handled by nobody.
 match_wildcard_for_single_variants = "warn"
+# `|x| x.name()` where the name of the method says the same.
+redundant_closure_for_method_calls = "warn"
 allow_attributes_without_reason = "warn"
 undocumented_unsafe_blocks = "warn"
 

@@ -61,7 +61,8 @@ updates:
       all:
         patterns: ["*"]
 
-  # Semgrep, OSV-Scanner and actionlint
+  # Semgrep, OSV-Scanner and actionlint. The week does not hold for OSV-Scanner: its registry does
+  # not say when an image was published, so a new one is proposed at once.
   - package-ecosystem: docker
     directory: /ci/scanners
     schedule:

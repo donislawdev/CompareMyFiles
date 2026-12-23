@@ -238,7 +238,7 @@ mod tests {
         };
         assert_eq!(inputs.map(|input| input.separator), [Some(b';'); 2]);
         assert_eq!(
-            inputs.map(|input| input.encoding.map(|encoding| encoding.name())),
+            inputs.map(|input| input.encoding.map(compare_engine::Encoding::name)),
             [None, Some("ISO-8859-2")]
         );
         let wrong = |option, given: &str| Mistake::WrongValue {
