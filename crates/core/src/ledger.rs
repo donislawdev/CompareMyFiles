@@ -1,6 +1,6 @@
 //! The sums of a comparison, and the check that no row was lost on the way.
 
-use crate::{Differences, Matches, Side, Sides};
+use crate::{Differences, Matches, RowState, Side, Sides};
 
 /// What happened to the rows of one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +17,8 @@ pub struct Count {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ledger {
     pub same: u64,
+    /// Rows with the same values, some of them written in another way.
+    pub rewritten: u64,
     pub changed: u64,
     pub files: [Count; 2],
 }
@@ -34,25 +36,26 @@ impl Ledger {
         differences: &Differences,
     ) -> Result<Self, Unbalanced> {
         let paired = (0..sides.first.rows()).filter(|&row| matches.partner(row).is_some());
-        let (mut same, mut changed) = (0, 0);
+        let (mut same, mut rewritten, mut changed) = (0, 0, 0);
         for row in paired {
-            if differences.is_changed(row) {
-                changed += 1;
-            } else {
-                same += 1;
+            match differences.of(row) {
+                RowState::Same => same += 1,
+                RowState::Rewritten => rewritten += 1,
+                RowState::Changed => changed += 1,
             }
         }
         let files = Side::BOTH.map(|side| {
             let table = sides.table(side);
             Count {
                 rows: table.rows() as u64,
-                paired: same + changed,
+                paired: same + rewritten + changed,
                 alone: matches.alone(side).len() as u64,
                 empty: table.empty_rows().count,
             }
         });
         Self {
             same,
+            rewritten,
             changed,
             files,
         }
@@ -82,7 +85,8 @@ mod tests {
             empty: 1,
         };
         let ledger = |second| Ledger {
-            same: 3,
+            same: 2,
+            rewritten: 1,
             changed: 2,
             files: [count(7, 2), second],
         };

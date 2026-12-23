@@ -1,8 +1,9 @@
 //! A comparison from the settings to the result, in steps that can be stopped between.
 
 use compare_core::{
-    CompareSpec, Comparer, Differences, KeyGuess, KeySearch, Ledger, Matcher, Matches, Plan,
-    PlanProblem, Planner, Renamed, RenamedSearch, Side, Sides, Step, Table, Unbalanced,
+    CompareSpec, Comparer, Differences, HabitSearch, KeyGuess, KeySearch, KeyValues, Ledger,
+    Matcher, Matches, Plan, PlanProblem, Planner, Question, Renamed, RenamedSearch, Side, Sides,
+    Step, Table, Unbalanced, Unclear,
 };
 
 use crate::File;
@@ -26,15 +27,27 @@ pub struct Comparison {
 pub struct Work {
     stage: Stage,
     better_key: Option<KeyGuess>,
+    answered: Vec<Unclear>,
 }
 
 enum Stage {
     Planning(Box<Planner>),
     Matching(Plan, Box<Matcher>),
+    /// Keys without a partner may be numbers or dates written in another way.
+    KeyValues(Plan, Matches, Box<KeyValues>),
+    MatchingByValue(Plan, Matches, Box<Matcher>),
     /// Almost no row has a partner, so another key is looked for, only to tell the person.
     Doubting(Plan, Matches, Box<KeySearch>),
     Comparing(Plan, Matches, Comparer),
     Renaming(Plan, Matches, Differences, RenamedSearch),
+    /// Before a question, the rest of the file is asked how it is written.
+    Habits(Plan, Matches, Box<HabitSearch>, Asked),
+}
+
+/// What to do again when a question is answered.
+enum Asked {
+    ByKey,
+    ByValues,
 }
 
 #[derive(Debug)]
@@ -47,6 +60,9 @@ pub struct Outcome {
     pub renamed: Vec<Renamed>,
     /// A key that would do, when the one the person gave leads almost nowhere.
     pub better_key: Option<KeyGuess>,
+    /// Columns that do not show how they are written and were read like the rest of the file.
+    /// Each of them is about one file.
+    pub answered: Vec<Unclear>,
 }
 
 impl Outcome {
@@ -81,6 +97,7 @@ impl Comparison {
         Ok(Work {
             stage: Stage::Planning(Box::new(planner)),
             better_key: None,
+            answered: Vec::new(),
         })
     }
 
@@ -90,7 +107,7 @@ impl Comparison {
     /// The reason why there will be no result.
     pub fn step(&self, work: Work) -> Result<Progress, Stop> {
         let tables = self.tables();
-        let mut better_key = work.better_key;
+        let (mut better_key, mut answered) = (work.better_key, work.answered);
         let stage = match work.stage {
             Stage::Planning(mut planner) => match planner.step(tables, ROWS_IN_STEP) {
                 Step::More => Stage::Planning(planner),
@@ -99,7 +116,14 @@ impl Comparison {
             Stage::Matching(plan, mut matcher) => {
                 match matcher.step(self.sides(&plan), ROWS_IN_STEP) {
                     Step::More => Stage::Matching(plan, matcher),
-                    Step::Done => self.matched(plan, matcher.finish()),
+                    Step::Done => self.matched_by_text(plan, matcher.finish()),
+                }
+            }
+            Stage::KeyValues(plan, matches, keys) => self.read_keys(plan, matches, keys),
+            Stage::MatchingByValue(plan, by_text, mut matcher) => {
+                match matcher.step(self.sides(&plan), ROWS_IN_STEP) {
+                    Step::More => Stage::MatchingByValue(plan, by_text, matcher),
+                    Step::Done => self.matched(plan, matcher.finish_or(by_text)),
                 }
             }
             Stage::Doubting(plan, matches, mut search) => match search.step(tables, ROWS_IN_STEP) {
@@ -109,15 +133,7 @@ impl Comparison {
                     self.comparing(plan, matches)
                 }
             },
-            Stage::Comparing(plan, matches, mut comparer) => {
-                match comparer.step(self.sides(&plan), &matches, CELLS_IN_STEP) {
-                    Step::More => Stage::Comparing(plan, matches, comparer),
-                    Step::Done => {
-                        let search = RenamedSearch::new(tables, &plan, &matches);
-                        Stage::Renaming(plan, matches, comparer.finish(), search)
-                    }
-                }
-            }
+            Stage::Comparing(plan, matches, comparer) => self.compare(plan, matches, comparer),
             Stage::Renaming(plan, matches, differences, mut search) => {
                 if search.step(tables, &matches, CELLS_IN_STEP) == Step::Done {
                     let ledger = Ledger::new(self.sides(&plan), &matches, &differences)
@@ -129,12 +145,56 @@ impl Comparison {
                         ledger,
                         renamed: search.finish(),
                         better_key,
+                        answered,
                     }));
                 }
                 Stage::Renaming(plan, matches, differences, search)
             }
+            Stage::Habits(mut plan, matches, mut search, asked) => {
+                if search.step(tables, CELLS_IN_STEP) == Step::More {
+                    Stage::Habits(plan, matches, search, asked)
+                } else {
+                    let found = search.finish(&mut plan.notation).map_err(ask)?;
+                    answered.extend(found);
+                    match asked {
+                        Asked::ByKey => key_values(plan, matches),
+                        Asked::ByValues => self.comparing(plan, matches),
+                    }
+                }
+            }
         };
-        Ok(Progress::More(Work { stage, better_key }))
+        Ok(Progress::More(Work {
+            stage,
+            better_key,
+            answered,
+        }))
+    }
+
+    fn read_keys(&self, plan: Plan, matches: Matches, mut keys: Box<KeyValues>) -> Stage {
+        if keys.step(self.tables(), &matches, &plan.notation, ROWS_IN_STEP) == Step::More {
+            return Stage::KeyValues(plan, matches, keys);
+        }
+        match keys.finish() {
+            Ok(Some(ways)) => {
+                let matcher = Matcher::by_value(self.sides(&plan), ways);
+                Stage::MatchingByValue(plan, matches, Box::new(matcher))
+            }
+            Ok(None) => self.matched(plan, matches),
+            Err(questions) => self.habits(plan, matches, questions, Asked::ByKey),
+        }
+    }
+
+    fn compare(&self, plan: Plan, matches: Matches, mut comparer: Comparer) -> Stage {
+        if comparer.step(self.sides(&plan), &matches, CELLS_IN_STEP) == Step::More {
+            return Stage::Comparing(plan, matches, comparer);
+        }
+        match comparer.finish() {
+            Ok(differences) => {
+                let search = RenamedSearch::new(self.tables(), &plan, &matches);
+                Stage::Renaming(plan, matches, differences, search)
+            }
+            Err(questions) => self.habits(plan, matches, questions, Asked::ByValues),
+        }
     }
 
     fn planned(&self, plan: Plan) -> Stage {
@@ -143,6 +203,26 @@ impl Comparison {
         }
         let matcher = Box::new(Matcher::new(self.sides(&plan)));
         Stage::Matching(plan, matcher)
+    }
+
+    fn matched_by_text(&self, plan: Plan, matches: Matches) -> Stage {
+        let has_none = |side| matches.alone(side).is_empty();
+        let is_done = Side::BOTH.into_iter().any(has_none) && !plan.notation.is_mixed();
+        if plan.notation.exact || self.identical || is_done {
+            return self.matched(plan, matches);
+        }
+        key_values(plan, matches)
+    }
+
+    fn habits(
+        &self,
+        plan: Plan,
+        matches: Matches,
+        questions: Vec<Question>,
+        asked: Asked,
+    ) -> Stage {
+        let search = Box::new(HabitSearch::new(self.tables(), questions));
+        Stage::Habits(plan, matches, search, asked)
     }
 
     fn matched(&self, plan: Plan, matches: Matches) -> Stage {
@@ -175,4 +255,14 @@ impl Comparison {
             plan,
         }
     }
+}
+
+fn key_values(plan: Plan, matches: Matches) -> Stage {
+    let keys = Box::new(KeyValues::new(plan.key.clone()));
+    Stage::KeyValues(plan, matches, keys)
+}
+
+fn ask(questions: Vec<Question>) -> Stop {
+    let unclear = questions.into_iter().map(|question| question.unclear);
+    Stop::Settings(unclear.map(PlanProblem::Unclear).collect())
 }

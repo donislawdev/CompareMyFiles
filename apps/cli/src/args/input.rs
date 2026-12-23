@@ -1,8 +1,8 @@
 //! What the person says about how the files are written.
 
-use compare_engine::{Encoding, InputSpec, can_separate};
+use compare_engine::{DateOrder, DecimalSign, Encoding, InputSpec, Notation, can_separate};
 
-use super::{Mistake, SEPARATOR};
+use super::{DATES, DECIMAL, Mistake, SEPARATOR};
 
 /// Signs that are hard to type, or that a terminal takes for itself.
 pub const SIGNS: [(&str, u8); 5] = [
@@ -14,7 +14,12 @@ pub const SIGNS: [(&str, u8); 5] = [
 ];
 
 /// Takes `VALUE` for both files, and `first=VALUE` or `second=VALUE` for one of them.
-pub fn set(inputs: &mut [InputSpec; 2], option: &'static str, given: &str) -> Result<(), Mistake> {
+pub fn set(
+    inputs: &mut [InputSpec; 2],
+    notation: &mut Notation,
+    option: &'static str,
+    given: &str,
+) -> Result<(), Mistake> {
     let (files, value) = match given.split_once('=') {
         Some(("first", value)) => (0..1, value),
         Some(("second", value)) => (1..2, value),
@@ -24,19 +29,60 @@ pub fn set(inputs: &mut [InputSpec; 2], option: &'static str, given: &str) -> Re
         option,
         given: value.to_owned(),
     };
-    for spec in &mut inputs[files] {
-        let was_given = if option == SEPARATOR {
-            let sign = separator(value).ok_or_else(wrong)?;
-            spec.separator.replace(sign).is_some()
-        } else {
-            let encoding = Encoding::named(value).ok_or_else(wrong)?;
-            spec.encoding.replace(encoding).is_some()
+    for file in files {
+        let was_given = match option {
+            SEPARATOR => {
+                let sign = separator(value).ok_or_else(wrong)?;
+                inputs[file].separator.replace(sign).is_some()
+            }
+            DECIMAL => {
+                let sign = decimal(value).ok_or_else(wrong)?;
+                notation.decimal[file].replace(sign).is_some()
+            }
+            DATES => {
+                let order = date_order(value).ok_or_else(wrong)?;
+                notation.dates[file].replace(order).is_some()
+            }
+            _ => {
+                let encoding = Encoding::named(value).ok_or_else(wrong)?;
+                inputs[file].encoding.replace(encoding).is_some()
+            }
         };
         if was_given {
             return Err(Mistake::Twice { option });
         }
     }
     Ok(())
+}
+
+/// With `--exact` nothing is read as a number or a date, so an answer about them is a mistake.
+pub fn not_with_exact(notation: &Notation) -> Vec<Mistake> {
+    let given = [
+        (DECIMAL, notation.decimal != [None; 2]),
+        (DATES, notation.dates != [None; 2]),
+    ];
+    let wrong = given
+        .into_iter()
+        .filter(|(_, is_given)| *is_given && notation.exact);
+    wrong
+        .map(|(option, _)| Mistake::NotWithExact { option })
+        .collect()
+}
+
+fn decimal(value: &str) -> Option<DecimalSign> {
+    match value {
+        "point" | "." => Some(DecimalSign::Point),
+        "comma" | "," => Some(DecimalSign::Comma),
+        _ => None,
+    }
+}
+
+fn date_order(value: &str) -> Option<DateOrder> {
+    match value {
+        "day-first" => Some(DateOrder::DayFirst),
+        "month-first" => Some(DateOrder::MonthFirst),
+        _ => None,
+    }
 }
 
 fn separator(value: &str) -> Option<u8> {
@@ -58,6 +104,8 @@ mod tests {
     #[test]
     fn a_value_is_for_both_files_or_for_one() {
         let mut inputs = [InputSpec::default(); 2];
+        let mut notation = Notation::default();
+        let mut set = |inputs: &mut _, option, given| set(inputs, &mut notation, option, given);
         assert_eq!(set(&mut inputs, SEPARATOR, "first=semicolon"), Ok(()));
         assert_eq!(set(&mut inputs, SEPARATOR, "second=="), Ok(()));
         assert_eq!(
@@ -69,6 +117,16 @@ mod tests {
         assert_eq!(inputs[0].encoding, Encoding::named("windows-1250"));
         let twice = Err(Mistake::Twice { option: ENCODING });
         assert_eq!(set(&mut inputs, ENCODING, "second=utf-8"), twice);
+        assert_eq!(set(&mut inputs, DATES, "second=month-first"), Ok(()));
+        assert_eq!(set(&mut inputs, DECIMAL, ","), Ok(()));
+        let twice = Err(Mistake::Twice { option: DECIMAL });
+        assert_eq!(set(&mut inputs, DECIMAL, "first=comma"), twice);
+        for (option, given) in [(DATES, "first=dmy"), (DECIMAL, ";"), (DATES, "")] {
+            let answer = set(&mut inputs, option, given);
+            assert!(matches!(answer, Err(Mistake::WrongValue { .. })), "{given}");
+        }
+        assert_eq!(notation.dates, [None, Some(DateOrder::MonthFirst)]);
+        assert_eq!(notation.decimal, [Some(DecimalSign::Comma); 2]);
     }
 
     #[test]

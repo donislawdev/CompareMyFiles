@@ -9,8 +9,14 @@ files.
 
 - The command line compares two CSV files: `compare-my-files old.csv new.csv --key ID`. It says how
   many rows changed, how many are the same and how many only one of the files has. Rows are matched by
-  the key, so their order does not matter, and columns by their names. For now `1.0` and `1` count as
-  different.
+  the key, so their order does not matter, and columns by their names.
+- The same number or date written in two ways is not a difference: `1 234,50 PLN` and `1234.5`, `5%` and
+  `0.05`, `03.04.2026` and `2026-04-03`. Such rows have a count of their own, with an example from each
+  column. With `--exact` they count as changed.
+- `1,234` and `03/04/2026` can each mean two things. The program looks at the whole column, and then at
+  the rest of the file, to see which one is meant. When they do not show it and the result depends on it,
+  it asks you to add `--decimal` or `--dates`, and does not guess.
+- Codes such as `007` or `00-123` are not taken for numbers, so a lost zero is still a change.
 - `--key` is not needed any more. The program finds the column that says which rows belong together, tells
   you which one it chose and how to set it for good. When no column is good enough it asks you, and does
   not compare the wrong rows.

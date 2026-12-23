@@ -4,9 +4,13 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
+use core::mem;
+use core::ops::Range;
 
+use crate::judge::{Judge, Judgement, hashes_of_values};
 use crate::sample::{hash_or_zero, spread};
-use crate::{ColumnPair, Matches, Plan, Side, Step, Table};
+use crate::table::PairedColumn;
+use crate::{ColumnPair, Matches, Notation, Plan, Side, Step, Table};
 
 /// Pairs of rows in which every column meets every other one.
 const LOOKED_AT: usize = 200;
@@ -27,12 +31,23 @@ pub struct Renamed {
 /// Counts the columns that a look at a few rows found alike.
 pub struct RenamedSearch {
     waiting: vec::IntoIter<ColumnPair>,
-    current: Option<(Renamed, usize)>,
+    stage: Stage,
+    notation: Notation,
     found: Vec<Renamed>,
 }
 
-/// Hashes of the values one column has in the rows looked at. 0 is an empty value.
-type Seen = Vec<u64>;
+enum Stage {
+    Next,
+    Judging(ColumnPair, Judge),
+    Counting(Renamed, Option<Judgement>, usize),
+}
+
+/// Hashes of what one column has in the rows looked at. 0 is an empty value.
+struct Seen {
+    texts: Vec<u64>,
+    /// The same number or date has the same hash here, however it is written.
+    values: Option<Vec<u64>>,
+}
 
 impl RenamedSearch {
     #[must_use]
@@ -50,8 +65,13 @@ impl RenamedSearch {
                 };
                 let table = tables[side.index()];
                 let seen = |&column: &usize| {
-                    let values = rows.iter().map(|row| table.cell(column, of(row)));
-                    values.map(hash_or_zero).collect()
+                    let texts = rows.iter().map(|row| table.cell(column, of(row)));
+                    let texts: Vec<&str> = texts.collect();
+                    let is_exact = plan.notation.exact;
+                    Seen {
+                        values: (!is_exact).then(|| hashes_of_values(&texts)).flatten(),
+                        texts: texts.into_iter().map(hash_or_zero).collect(),
+                    }
                 };
                 columns.iter().take(COLUMNS).map(seen).collect()
             };
@@ -66,44 +86,76 @@ impl RenamedSearch {
         }
         Self {
             waiting: alike.into_iter(),
-            current: None,
+            stage: Stage::Next,
+            notation: plan.notation,
             found: Vec::new(),
         }
     }
 
     /// Compares at most this many cells.
     pub fn step(&mut self, tables: [&Table; 2], matches: &Matches, cells: usize) -> Step {
-        let Some((mut renamed, from)) = self.current.take() else {
-            self.current = self.waiting.next().map(|pair| {
-                let (same, rows) = (0, 0);
-                (Renamed { pair, same, rows }, 0)
-            });
-            return if self.current.is_some() {
-                Step::More
-            } else {
-                Step::Done
-            };
+        self.stage = match mem::replace(&mut self.stage, Stage::Next) {
+            Stage::Next => {
+                let Some(pair) = self.waiting.next() else {
+                    return Step::Done;
+                };
+                Stage::Judging(pair, Judge::new(false))
+            }
+            Stage::Judging(pair, mut judge) => {
+                let column = PairedColumn { tables, pair };
+                if self.notation.exact {
+                    Stage::Counting(Renamed::new(pair), None, 0)
+                } else if judge.step(column, matches, cells) == Step::More {
+                    Stage::Judging(pair, judge)
+                } else {
+                    Stage::Counting(Renamed::new(pair), judge.finish(&self.notation), 0)
+                }
+            }
+            Stage::Counting(mut renamed, judgement, from) => {
+                let pair = renamed.pair;
+                let column = PairedColumn { tables, pair };
+                let rows = column.rows(Side::First);
+                let until = rows.min(from.saturating_add(cells));
+                renamed.count(column, matches, judgement.as_ref(), from..until);
+                if until < rows {
+                    Stage::Counting(renamed, judgement, until)
+                } else {
+                    let is_alike = renamed.same * 2 >= renamed.rows;
+                    self.found.extend(is_alike.then_some(renamed));
+                    Stage::Next
+                }
+            }
         };
-        let [first, second] = tables;
-        let until = first.rows().min(from.saturating_add(cells));
-        for (row, partner) in (from..until).filter_map(|row| Some((row, matches.partner(row)?))) {
-            let value = first.cell(renamed.pair.first, row);
-            let other = second.cell(renamed.pair.second, partner);
-            let is_empty = value.trim().is_empty() && other.trim().is_empty();
-            renamed.rows += u64::from(!is_empty);
-            renamed.same += u64::from(!is_empty && value == other);
-        }
-        if until < first.rows() {
-            self.current = Some((renamed, until));
-        } else if renamed.same * 2 >= renamed.rows {
-            self.found.push(renamed);
-        }
         Step::More
     }
 
     #[must_use]
     pub fn finish(self) -> Vec<Renamed> {
         self.found
+    }
+}
+
+impl Renamed {
+    const fn new(pair: ColumnPair) -> Self {
+        let (same, rows) = (0, 0);
+        Self { pair, same, rows }
+    }
+
+    fn count(
+        &mut self,
+        column: PairedColumn,
+        matches: &Matches,
+        judgement: Option<&Judgement>,
+        rows: Range<usize>,
+    ) {
+        for (row, partner) in rows.filter_map(|row| Some((row, matches.partner(row)?))) {
+            let value = column.cell(Side::First, row);
+            let other = column.cell(Side::Second, partner);
+            let is_empty = value.trim().is_empty() && other.trim().is_empty();
+            let is_same = || judgement.map_or(value == other, |judge| judge.is_same(value, other));
+            self.rows += u64::from(!is_empty);
+            self.same += u64::from(!is_empty && is_same());
+        }
     }
 }
 
@@ -123,7 +175,7 @@ fn best_pairs(first: &[Seen], second: &[Seen]) -> Vec<(usize, usize)> {
     let mut best_of_second = vec![Best::default(); second.len()];
     for (a, one) in first.iter().enumerate() {
         for (b, other) in second.iter().enumerate() {
-            let same = likeness(one, other);
+            let same = likeness_of(one, other);
             best_of_first[a].meet(b, same);
             best_of_second[b].meet(a, same);
         }
@@ -164,10 +216,17 @@ impl Best {
     }
 }
 
+/// Columns written alike agree by their texts, and others by their values.
+fn likeness_of(one: &Seen, other: &Seen) -> usize {
+    let by_value = one.values.as_ref().zip(other.values.as_ref());
+    let by_value = by_value.map_or(0, |(one, other)| likeness(one, other));
+    likeness(&one.texts, &other.texts).max(by_value)
+}
+
 /// In how many rows both columns have the same value, or 0 when that says nothing. A column that
 /// is almost always `0` is like every other such column, so what counts is how much more they
 /// agree in their own rows than in rows put together at random.
-fn likeness(one: &Seen, other: &Seen) -> usize {
+fn likeness(one: &[u64], other: &[u64]) -> usize {
     let agree = |shift: usize| {
         let moved = other[shift..].iter().chain(&other[..shift]);
         one.iter()
@@ -219,6 +278,7 @@ mod tests {
             key_is_chosen: false,
             compared: Vec::new(),
             alone: [columns(&first), columns(&second)],
+            notation: Notation::default(),
         };
         let (tables, matches) = ([&first, &second], Matches::identical(rows));
         let mut search = RenamedSearch::new(tables, &plan, &matches);
@@ -246,6 +306,20 @@ mod tests {
             },
         );
         assert_eq!(answer, [renamed(0, 2, 87, 90), renamed(1, 1, 90, 90)]);
+    }
+
+    #[test]
+    fn a_column_is_known_by_its_values_however_they_are_written() {
+        let price = |row: usize| format!("{},{}0", row * 37 % 101, row % 10);
+        let cost = |row: usize| format!("{}.{}", row * 37 % 101, row % 10);
+        let paid = |row: usize| format!("{:02}.04.2026", row % 28 + 1);
+        let day = |row: usize| format!("2026-04-{:02}", (row + row / 60) % 28 + 1);
+        let answer = found(
+            90,
+            |row| format!("{}|{}", price(row), paid(row)),
+            |row| format!("{}|{}", day(row), cost(row)),
+        );
+        assert_eq!(answer, [renamed(0, 1, 90, 90), renamed(1, 0, 60, 90)]);
     }
 
     #[test]

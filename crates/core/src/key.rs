@@ -11,8 +11,9 @@ mod scan;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::matching::{NONE, number};
+use crate::matches::{NONE, number};
 use crate::sample::{spread, thinned};
+use crate::value::ways;
 use crate::{ColumnPair, KeyGuess, Matcher, Plan, Side, Sides, Step, Table};
 use counter::only_counts;
 use scan::Scan;
@@ -170,8 +171,11 @@ impl KeySearch {
         };
         let agree = |(row, partner): (u32, u32)| {
             let others = self.compared.iter().filter(|pair| **pair != key);
-            let same = others
-                .filter(|pair| of(self.asked, pair, row) == of(self.asked.other(), pair, partner));
+            let same = others.filter(|pair| {
+                let one = of(self.asked, pair, row);
+                let other = of(self.asked.other(), pair, partner);
+                one == other || !ways(one, other).is_empty()
+            });
             own + same.count()
         };
         thinned(&rows, COMPARED_ROWS)

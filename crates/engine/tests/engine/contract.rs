@@ -39,6 +39,7 @@ fn other_settings_do_not_need_the_files_again() {
             same,
             changed,
             files,
+            ..
         } = compare(&files, key).ledger;
         (same, changed, files.map(|file| file.alone))
     };
@@ -199,7 +200,8 @@ proptest! {
             rows.iter().fold("k,v\n".to_owned(), |text, (k, v)| text + k + "," + v + "\n")
         };
         let files = pair(&text(&first), &text(&second));
-        let Ledger { same, changed, files: counts } = compare(&files, &["k"]).ledger;
+        let Ledger { same, rewritten, changed, files: counts } = compare(&files, &["k"]).ledger;
+        prop_assert_eq!(rewritten, 0);
         prop_assert_eq!((same, changed), expected(&first, &second));
         prop_assert_eq!(counts.map(|c| c.rows), [first.len() as u64, second.len() as u64]);
 

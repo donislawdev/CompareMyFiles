@@ -1,11 +1,11 @@
 //! A few rows that stand for a whole table, the same ones every time.
 
 use alloc::vec::Vec;
-use core::hash::BuildHasher;
+use core::hash::{BuildHasher, Hash};
 
 use foldhash::fast::FixedState;
 
-use crate::matching::number;
+use crate::matches::number;
 
 /// At most this many of all the rows, spread over the table. Within its part of the table each
 /// one stands in another place, because data often repeats itself every ten or hundred rows.
@@ -26,8 +26,8 @@ fn place(part: usize, length: usize) -> u32 {
 }
 
 /// The hash of one value. Its seed is fixed, so the work is the same every time.
-pub fn hash(cell: &str) -> u64 {
-    FixedState::default().hash_one(cell)
+pub fn hash<T: Hash + ?Sized>(value: &T) -> u64 {
+    FixedState::default().hash_one(value)
 }
 
 /// The same for a value where an empty one has to be told apart. It gives 0.

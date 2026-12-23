@@ -11,12 +11,16 @@ use core::hash::{BuildHasher, Hash, Hasher};
 use foldhash::fast::FixedState;
 use hashbrown::HashTable;
 
-use crate::{ColumnPair, Side, Sides, Step};
+use crate::matches::{NONE, number};
+use crate::value::{Exact, Value};
+use crate::{ColumnPair, Matches, Side, Sides, Step};
 
-/// No row. A table has fewer rows than this, because `cells.rs` limits its cells.
-pub const NONE: u32 = u32::MAX;
+/// How each column of the key is read in the two files, or nothing for one compared as text.
+pub type KeyWays = Vec<Option<[usize; 2]>>;
 
 pub struct Matcher {
+    /// Empty when the whole key is compared as text, which is what almost always happens.
+    ways: KeyWays,
     /// Numbers of groups, found by the hash of their key.
     index: HashTable<u32>,
     /// The first row of each group in each file.
@@ -32,67 +36,18 @@ pub struct Matcher {
     repeated_keys: [usize; 2],
 }
 
-/// Pairs of rows and everything that did not get into a pair.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Matches {
-    partner: Vec<u32>,
-    alone: [Vec<u32>; 2],
-    /// Rows with nothing in the key columns. They are among those without a pair.
-    pub without_key: [usize; 2],
-    /// Keys found in more than one row of a file.
-    pub repeated_keys: [usize; 2],
-}
-
-impl Matches {
-    /// Every row with itself, for two files with the same bytes.
-    #[must_use]
-    pub fn identical(rows: usize) -> Self {
-        Self::new((0..rows).map(number).collect(), rows, [0; 2], [0; 2])
-    }
-
-    fn new(
-        partner: Vec<u32>,
-        second_rows: usize,
-        without_key: [usize; 2],
-        repeated_keys: [usize; 2],
-    ) -> Self {
-        let mut used = vec![false; second_rows];
-        let mut alone = [Vec::new(), Vec::new()];
-        for (row, &second) in partner.iter().enumerate() {
-            match used.get_mut(second as usize) {
-                Some(used) => *used = true,
-                None => alone[0].push(number(row)),
-            }
-        }
-        let unused = used.iter().enumerate().filter(|(_, used)| !**used);
-        alone[1].extend(unused.map(|(row, _)| number(row)));
-        Self {
-            partner,
-            alone,
-            without_key,
-            repeated_keys,
-        }
-    }
-
-    /// The row of the second file that belongs to this row of the first one.
-    #[must_use]
-    pub fn partner(&self, first: usize) -> Option<usize> {
-        let second = self.partner[first];
-        (second != NONE).then_some(second as usize)
-    }
-
-    /// Rows only this file has, in its order.
-    #[must_use]
-    pub fn alone(&self, side: Side) -> &[u32] {
-        &self.alone[side.index()]
-    }
-}
-
 impl Matcher {
     #[must_use]
     pub fn new(sides: Sides) -> Self {
+        Self::by_value(sides, Vec::new())
+    }
+
+    /// Matches keys that are the same number or date, also when their texts differ.
+    #[must_use]
+    pub fn by_value(sides: Sides, ways: KeyWays) -> Self {
         let rows = Side::BOTH.map(|side| sides.table(side).rows());
         Self {
+            ways,
             index: HashTable::with_capacity(rows[1]),
             heads: Vec::with_capacity(rows[1]),
             next: rows.map(|rows| vec![NONE; rows]),
@@ -141,6 +96,24 @@ impl Matcher {
         )
     }
 
+    /// The same, unless the rows were better matched by the texts of their keys. When as many
+    /// keys of one file become one as rows find a partner, they are codes and not numbers, like
+    /// the sections 1.1 and 1.10.
+    #[must_use]
+    pub fn finish_or(self, by_text: Matches) -> Matches {
+        // With different notations one text has two values, so the texts cannot decide.
+        let is_alike = self.ways.iter().flatten().all(|[a, b]| a == b);
+        let by_value = self.finish();
+        let gained = by_value.pairs().saturating_sub(by_text.pairs());
+        let repeated = |matches: &Matches| matches.repeated_keys.iter().sum::<usize>();
+        let merged = repeated(&by_value).saturating_sub(repeated(&by_text));
+        if is_alike && merged >= gained {
+            by_text
+        } else {
+            by_value
+        }
+    }
+
     fn group(&mut self, sides: Sides, side: Side, row: usize) {
         let key = &sides.plan.key;
         if sides
@@ -150,16 +123,19 @@ impl Matcher {
             self.without_key[side.index()] += 1;
             return;
         }
-        let hash = hash_row(sides, key, side, row);
+        let ways = &self.ways;
+        let hash = hash_key(ways, sides, side, row);
         let of_group = |heads: [u32; 2]| match heads {
             [first, NONE] => (Side::First, first as usize),
             [_, second] => (Side::Second, second as usize),
         };
         let found = self.index.find(hash, |&group| {
             let (other, head) = of_group(self.heads[group as usize]);
-            sides
-                .cells(key, other, head)
-                .eq(sides.cells(key, side, row))
+            if ways.is_empty() {
+                let cells = sides.cells(key, side, row);
+                return sides.cells(key, other, head).eq(cells);
+            }
+            key_cells(ways, sides, other, head).eq(key_cells(ways, sides, side, row))
         });
         if let Some(&group) = found {
             let head = &mut self.heads[group as usize][side.index()];
@@ -173,7 +149,7 @@ impl Matcher {
         self.heads.push(heads);
         self.index.insert_unique(hash, group, |&group| {
             let (other, head) = of_group(self.heads[group as usize]);
-            hash_row(sides, key, other, head)
+            hash_key(ways, sides, other, head)
         });
     }
 
@@ -231,11 +207,6 @@ impl Matcher {
     }
 }
 
-/// Rows are counted in `usize` and kept in 4 bytes, which `cells.rs` makes enough.
-pub fn number(row: usize) -> u32 {
-    u32::try_from(row).unwrap_or(NONE)
-}
-
 /// The hash only points at a candidate. The cells are always compared as well. Its seed is
 /// fixed, so the work is the same every time.
 fn hash_row(sides: Sides, columns: &[ColumnPair], side: Side, row: usize) -> u64 {
@@ -244,6 +215,35 @@ fn hash_row(sides: Sides, columns: &[ColumnPair], side: Side, row: usize) -> u64
     sides
         .cells(columns, side, row)
         .for_each(|cell| cell.hash(&mut hasher));
+    hasher.finish()
+}
+
+/// A part of a key that is compared by its value or by its text.
+#[derive(PartialEq, Eq, Hash)]
+enum KeyCell<'a> {
+    Value(Exact),
+    Text(&'a str),
+}
+
+fn key_cells<'a>(
+    ways: &'a KeyWays,
+    sides: Sides<'a>,
+    side: Side,
+    row: usize,
+) -> impl Iterator<Item = KeyCell<'a>> {
+    let cells = sides.cells(&sides.plan.key, side, row).zip(ways);
+    cells.map(move |(cell, way)| {
+        let value = way.and_then(|way| Value::read(cell)?.exact(way[side.index()]));
+        value.map_or(KeyCell::Text(cell), KeyCell::Value)
+    })
+}
+
+fn hash_key(ways: &KeyWays, sides: Sides, side: Side, row: usize) -> u64 {
+    if ways.is_empty() {
+        return hash_row(sides, &sides.plan.key, side, row);
+    }
+    let mut hasher = FixedState::default().build_hasher();
+    key_cells(ways, sides, side, row).for_each(|cell| cell.hash(&mut hasher));
     hasher.finish()
 }
 
@@ -274,6 +274,7 @@ mod tests {
             key_is_chosen: false,
             compared: pairs(compared),
             alone: [Vec::new(), Vec::new()],
+            notation: crate::Notation::default(),
         }
     }
 
@@ -293,9 +294,8 @@ mod tests {
     }
 
     fn partners(found: &Matches) -> Vec<Option<usize>> {
-        (0..found.partner.len())
-            .map(|row| found.partner(row))
-            .collect()
+        let rows = found.pairs() + found.alone(Side::First).len();
+        (0..rows).map(|row| found.partner(row)).collect()
     }
 
     #[test]

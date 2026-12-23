@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::{ColumnPair, PlanProblem, Side, Table};
+use crate::{ColumnPair, Notation, PlanProblem, Side, Table};
 
 /// The settings of a comparison. The window, the page and the console fill in this one type.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub struct CompareSpec {
     /// Columns that are one although their names differ: the name in the first file and the
     /// name in the second one.
     pub same_columns: Vec<[String; 2]>,
+    pub notation: Notation,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +29,7 @@ pub struct Plan {
     pub compared: Vec<ColumnPair>,
     /// Columns only one of the files has, for each file.
     pub alone: [Vec<usize>; 2],
+    pub notation: Notation,
 }
 
 /// Two tables and the plan of comparing them, which every step needs together.
@@ -69,6 +71,7 @@ impl Plan {
             key_is_chosen: true,
             compared: Vec::new(),
             alone: [Vec::new(), Vec::new()],
+            notation: Notation::default(),
         }
     }
 }
@@ -82,6 +85,7 @@ pub struct Columns {
     pub pairs: Vec<ColumnPair>,
     /// Columns only one of the files has, for each file.
     pub alone: [Vec<usize>; 2],
+    notation: Notation,
 }
 
 impl Columns {
@@ -115,7 +119,12 @@ impl Columns {
         }
         pairs.extend(given);
         pairs.sort_unstable_by_key(|p| p.first);
-        Ok(Self { key, pairs, alone })
+        Ok(Self {
+            key,
+            pairs,
+            alone,
+            notation: spec.notation,
+        })
     }
 
     #[must_use]
@@ -127,6 +136,7 @@ impl Columns {
             key_is_chosen,
             compared,
             alone: self.alone,
+            notation: self.notation,
         }
     }
 }
@@ -270,6 +280,7 @@ mod tests {
         let spec = CompareSpec {
             key: key.iter().map(ToString::to_string).collect(),
             same_columns: same.iter().map(one).collect(),
+            ..CompareSpec::default()
         };
         Columns::new([&table(first), &table(second)], &spec)
     }
