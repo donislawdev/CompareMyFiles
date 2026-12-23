@@ -192,6 +192,12 @@ fn loose(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// Whether two names of columns are one name, apart from letter case and outer spaces.
+#[must_use]
+pub fn is_same_name(one: &str, other: &str) -> bool {
+    loose(one) == loose(other)
+}
+
 fn find(table: &Table, name: &str, side: Side) -> Result<usize, PlanProblem> {
     let names = table.names();
     if let Some(exact) = names.iter().position(|n| n == name) {

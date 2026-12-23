@@ -25,7 +25,7 @@ pub use key::KeySearch;
 pub use ledger::{Count, Ledger, Unbalanced};
 pub use matching::{Matcher, Matches};
 pub use pair::{ColumnPair, KeyGuess, Side};
-pub use plan::{CompareSpec, Plan, Sides};
+pub use plan::{CompareSpec, Plan, Sides, is_same_name};
 pub use planner::Planner;
 pub use problem::{Kind, Lines, Note, PlanProblem, ReadProblem};
 pub use renamed::{Renamed, RenamedSearch};

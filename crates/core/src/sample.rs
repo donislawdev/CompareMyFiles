@@ -11,15 +11,18 @@ use crate::matching::number;
 /// one stands in another place, because data often repeats itself every ten or hundred rows.
 pub fn spread(all: usize, wanted: usize) -> impl Iterator<Item = usize> {
     let taken = all.min(wanted);
-    // In 32 bits, so that the page looks at the same rows as the program.
-    let place =
-        |part: usize, length: usize| (number(part).wrapping_mul(0x9E37_79B1) >> 7) % number(length);
     // `part * all / taken` without a number too large for 32 bits.
     let start = move |part: usize| part * (all / taken) + part * (all % taken) / taken;
     (0..taken).map(move |part| {
         let (from, until) = (start(part), start(part + 1));
         from + place(part, until - from) as usize
     })
+}
+
+/// Where in a part of this length its row stands. Counted in 32 bits, so that the page looks at
+/// the same rows as the program.
+fn place(part: usize, length: usize) -> u32 {
+    (number(part).wrapping_mul(0x9E37_79B1) >> 7) % number(length)
 }
 
 /// The hash of one value. Its seed is fixed, so the work is the same every time.

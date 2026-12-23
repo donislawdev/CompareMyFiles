@@ -1,6 +1,6 @@
 //! The result of a comparison.
 
-use compare_engine::{ColumnPair, Comparison, Layout, Lines, Note, Outcome, Table};
+use compare_engine::{ColumnPair, Comparison, Layout, Lines, Note, Outcome, Table, is_same_name};
 
 use super::{command, count, list, partnered, rows, sign, visible};
 
@@ -100,7 +100,7 @@ fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
 
 fn key_column(tables: [&Table; 2], pair: ColumnPair) -> String {
     let [first, second] = names_of(tables, pair).map(visible);
-    if first.trim().to_lowercase() == second.trim().to_lowercase() {
+    if is_same_name(&first, &second) {
         format!("'{first}'")
     } else {
         format!("'{first}' (in the second file '{second}')")

@@ -207,9 +207,12 @@ fn settings_that_do_not_fit_are_all_named() {
     }
     let said = with(&["--same-column", "Id", "B", "--key", "Id"]);
     assert!(said.contains("'Id' is not clear as the key"), "{said}");
-    let said = with(&["--key", "A"]);
-    assert!(
-        said.contains("If it has another name there, give both names after --same-column"),
-        "{said}"
-    );
+    // The second file has no such column, however the name is written.
+    for name in ["A", " a"] {
+        let said = with(&["--key", name]);
+        assert!(
+            said.contains("If it has another name there, give both names after --same-column"),
+            "{said}"
+        );
+    }
 }

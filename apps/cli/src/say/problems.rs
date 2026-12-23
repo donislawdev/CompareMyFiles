@@ -6,6 +6,7 @@ use std::path::Path;
 
 use compare_engine::{
     ColumnPair, Comparison, KeyGuess, Kind, Ledger, PlanProblem, ReadProblem, Side, Table,
+    is_same_name,
 };
 
 use super::{OUR_MISTAKE, command, list, partnered, sign, visible};
@@ -120,7 +121,7 @@ fn wrong_setting(names: &[String; 2], tables: [&Table; 2], problem: &PlanProblem
             let known = tables[i].names().iter().map(String::as_str);
             let hint = match closest(name, known) {
                 Some(meant) => format!(" Did you mean '{}'?", visible(meant)),
-                None if tables[1 - i].names().contains(name) => format!(
+                None if tables[1 - i].names().iter().any(|n| is_same_name(n, name)) => format!(
                     " If it has another name there, give both names after {SAME_COLUMN}, the one \
                      in the first file first."
                 ),
