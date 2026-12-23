@@ -11,7 +11,10 @@ repository = "https://github.com/donislawdev/CompareMyFiles"
 publish = false
 
 [workspace.dependencies]
+compare-core = { path = "crates/core" }
 compare-engine = { path = "crates/engine" }
+compare-formats = { path = "crates/formats" }
+proptest = "=1.12.0"
 
 # Every crate opts in with `[lints] workspace = true`, which crates/guards checks.
 [workspace.lints.rust]

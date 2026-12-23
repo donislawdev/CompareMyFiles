@@ -1,0 +1,353 @@
+//! Which row of the first file belongs to which row of the second one.
+//!
+//! Rows with the same key form a group. The time grows with the number of rows and not with
+//! its square, also when one key repeats a hundred thousand times.
+
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cmp::Ordering;
+use core::hash::{BuildHasher, Hash, Hasher};
+
+use foldhash::fast::FixedState;
+use hashbrown::HashTable;
+
+use crate::{ColumnPair, Side, Sides, Step};
+
+/// No row. A table has fewer rows than this, because `cells.rs` limits its cells.
+const NONE: u32 = u32::MAX;
+
+pub struct Matcher {
+    /// Numbers of groups, found by the hash of their key.
+    index: HashTable<u32>,
+    /// The first row of each group in each file.
+    heads: Vec<[u32; 2]>,
+    /// The next row with the same key, for each row of each file.
+    next: [Vec<u32>; 2],
+    /// Rows not put into a group yet.
+    left: [usize; 2],
+    /// Groups whose rows are already paired.
+    settled: usize,
+    partner: Vec<u32>,
+    without_key: [usize; 2],
+    repeated_keys: [usize; 2],
+}
+
+/// Pairs of rows and everything that did not get into a pair.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Matches {
+    partner: Vec<u32>,
+    alone: [Vec<u32>; 2],
+    /// Rows with nothing in the key columns. They are among those without a pair.
+    pub without_key: [usize; 2],
+    /// Keys found in more than one row of a file.
+    pub repeated_keys: [usize; 2],
+}
+
+impl Matches {
+    /// Every row with itself, for two files with the same bytes.
+    #[must_use]
+    pub fn identical(rows: usize) -> Self {
+        Self::new((0..rows).map(number).collect(), rows, [0; 2], [0; 2])
+    }
+
+    fn new(
+        partner: Vec<u32>,
+        second_rows: usize,
+        without_key: [usize; 2],
+        repeated_keys: [usize; 2],
+    ) -> Self {
+        let mut used = vec![false; second_rows];
+        let mut alone = [Vec::new(), Vec::new()];
+        for (row, &second) in partner.iter().enumerate() {
+            match used.get_mut(second as usize) {
+                Some(used) => *used = true,
+                None => alone[0].push(number(row)),
+            }
+        }
+        let unused = used.iter().enumerate().filter(|(_, used)| !**used);
+        alone[1].extend(unused.map(|(row, _)| number(row)));
+        Self {
+            partner,
+            alone,
+            without_key,
+            repeated_keys,
+        }
+    }
+
+    /// The row of the second file that belongs to this row of the first one.
+    #[must_use]
+    pub fn partner(&self, first: usize) -> Option<usize> {
+        let second = self.partner[first];
+        (second != NONE).then_some(second as usize)
+    }
+
+    /// Rows only this file has, in its order.
+    #[must_use]
+    pub fn alone(&self, side: Side) -> &[u32] {
+        &self.alone[side.index()]
+    }
+}
+
+impl Matcher {
+    #[must_use]
+    pub fn new(sides: Sides) -> Self {
+        let rows = Side::BOTH.map(|side| sides.table(side).rows());
+        Self {
+            index: HashTable::with_capacity(rows[1]),
+            heads: Vec::with_capacity(rows[1]),
+            next: rows.map(|rows| vec![NONE; rows]),
+            left: rows,
+            settled: 0,
+            partner: vec![NONE; rows[0]],
+            without_key: [0; 2],
+            repeated_keys: [0; 2],
+        }
+    }
+
+    /// Handles about this many rows. A key that repeats more often is still one piece.
+    pub fn step(&mut self, sides: Sides, rows: usize) -> Step {
+        for side in [Side::Second, Side::First] {
+            let left = self.left[side.index()];
+            if left > 0 {
+                let until = left.saturating_sub(rows);
+                // From the last row up, so each group starts with its first row.
+                for row in (until..left).rev() {
+                    self.group(sides, side, row);
+                }
+                self.left[side.index()] = until;
+                return Step::More;
+            }
+        }
+        let until = self.heads.len().min(self.settled.saturating_add(rows));
+        for group in self.settled..until {
+            self.settle(sides, self.heads[group]);
+        }
+        self.settled = until;
+        if until < self.heads.len() {
+            Step::More
+        } else {
+            Step::Done
+        }
+    }
+
+    #[must_use]
+    pub fn finish(self) -> Matches {
+        let second_rows = self.next[1].len();
+        Matches::new(
+            self.partner,
+            second_rows,
+            self.without_key,
+            self.repeated_keys,
+        )
+    }
+
+    fn group(&mut self, sides: Sides, side: Side, row: usize) {
+        let key = &sides.plan.key;
+        if sides
+            .cells(key, side, row)
+            .all(|cell| cell.trim().is_empty())
+        {
+            self.without_key[side.index()] += 1;
+            return;
+        }
+        let hash = hash_row(sides, key, side, row);
+        let of_group = |heads: [u32; 2]| match heads {
+            [first, NONE] => (Side::First, first as usize),
+            [_, second] => (Side::Second, second as usize),
+        };
+        let found = self.index.find(hash, |&group| {
+            let (other, head) = of_group(self.heads[group as usize]);
+            sides
+                .cells(key, other, head)
+                .eq(sides.cells(key, side, row))
+        });
+        if let Some(&group) = found {
+            let head = &mut self.heads[group as usize][side.index()];
+            self.next[side.index()][row] = *head;
+            *head = number(row);
+            return;
+        }
+        let group = number(self.heads.len());
+        let mut heads = [NONE; 2];
+        heads[side.index()] = number(row);
+        self.heads.push(heads);
+        self.index.insert_unique(hash, group, |&group| {
+            let (other, head) = of_group(self.heads[group as usize]);
+            hash_row(sides, key, other, head)
+        });
+    }
+
+    fn settle(&mut self, sides: Sides, heads: [u32; 2]) {
+        let mut repeats = false;
+        for (side, head) in heads.into_iter().enumerate() {
+            if head != NONE && self.next[side][head as usize] != NONE {
+                self.repeated_keys[side] += 1;
+                repeats = true;
+            }
+        }
+        let [first, second] = heads;
+        if first == NONE || second == NONE {
+            return;
+        }
+        if repeats {
+            self.settle_repeated(sides, heads);
+        } else {
+            self.partner[first as usize] = second;
+        }
+    }
+
+    /// Rows that are the same in every compared column go together first, and the rest goes
+    /// in the order of the files.
+    fn settle_repeated(&mut self, sides: Sides, heads: [u32; 2]) {
+        let compared = &sides.plan.compared;
+        let [first, second] = Side::BOTH.map(|side| {
+            let next = &self.next[side.index()];
+            let step = |row: &u32| Some(next[*row as usize]).filter(|&next| next != NONE);
+            let mut rows: Vec<(u64, u32)> = core::iter::successors(Some(heads[side.index()]), step)
+                .map(|row| (hash_row(sides, compared, side, row as usize), row))
+                .collect();
+            rows.sort_unstable();
+            rows
+        });
+        let mut rest = [Vec::new(), Vec::new()];
+        let (mut a, mut b) = (0, 0);
+        while let (Some(&(hash, row)), Some(&(other_hash, other))) = (first.get(a), second.get(b)) {
+            let order = hash.cmp(&other_hash);
+            if order == Ordering::Equal && same_row(sides, compared, row, other) {
+                self.partner[row as usize] = other;
+            } else {
+                rest[0].extend(order.is_le().then_some(row));
+                rest[1].extend(order.is_ge().then_some(other));
+            }
+            a += usize::from(order.is_le());
+            b += usize::from(order.is_ge());
+        }
+        rest[0].extend(first[a..].iter().map(|(_, row)| *row));
+        rest[1].extend(second[b..].iter().map(|(_, row)| *row));
+        rest.iter_mut().for_each(|rows| rows.sort_unstable());
+        for (&row, &other) in rest[0].iter().zip(&rest[1]) {
+            self.partner[row as usize] = other;
+        }
+    }
+}
+
+/// Rows are counted in `usize` and kept in 4 bytes, which `cells.rs` makes enough.
+fn number(row: usize) -> u32 {
+    u32::try_from(row).unwrap_or(NONE)
+}
+
+/// The hash only points at a candidate. The cells are always compared as well. Its seed is
+/// fixed, so the work is the same every time.
+fn hash_row(sides: Sides, columns: &[ColumnPair], side: Side, row: usize) -> u64 {
+    let mut hasher = FixedState::default().build_hasher();
+    // A text ends with a mark of its own here, so "a" and "bc" are not "ab" and "c".
+    sides
+        .cells(columns, side, row)
+        .for_each(|cell| cell.hash(&mut hasher));
+    hasher.finish()
+}
+
+fn same_row(sides: Sides, columns: &[ColumnPair], first: u32, second: u32) -> bool {
+    let second = sides.cells(columns, Side::Second, second as usize);
+    sides.cells(columns, Side::First, first as usize).eq(second)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::tests::table;
+    use crate::{CompareSpec, make_plan};
+    use alloc::string::{String, ToString};
+
+    /// Partners by row, for tables with the columns `k` and `v`.
+    fn matches(first: &str, second: &str, step: usize) -> Matches {
+        let (first, second) = (table(first), table(second));
+        let spec = CompareSpec {
+            key: vec!["k".to_string()],
+        };
+        let plan = make_plan(&first, &second, &spec).expect("fits");
+        let sides = Sides {
+            first: &first,
+            second: &second,
+            plan: &plan,
+        };
+        let mut matcher = Matcher::new(sides);
+        while matcher.step(sides, step) == Step::More {}
+        matcher.finish()
+    }
+
+    fn partners(found: &Matches) -> Vec<Option<usize>> {
+        (0..found.partner.len())
+            .map(|row| found.partner(row))
+            .collect()
+    }
+
+    #[test]
+    fn rows_meet_by_key_in_any_order() {
+        let found = matches("k|v\na|1\nb|2\nc|3", "k|v\nc|9\nx|1\na|1", 1);
+        assert_eq!(partners(&found), [Some(2), None, Some(0)]);
+        assert_eq!(found.alone(Side::First), [1]);
+        assert_eq!(found.alone(Side::Second), [1]);
+        assert_eq!((found.without_key, found.repeated_keys), ([0; 2], [0; 2]));
+    }
+
+    #[test]
+    fn a_repeated_key_pairs_identical_rows_first_and_the_rest_in_order() {
+        let first = "k|v\na|1\na|2\na|3\na|4\nb|1\nb|2";
+        let second = "k|v\na|3\na|8\na|1\na|9\na|7";
+        let found = matches(first, second, 2);
+        assert_eq!(
+            partners(&found),
+            [Some(2), Some(1), Some(0), Some(3), None, None]
+        );
+        assert_eq!(found.alone(Side::Second), [4]);
+        // `b` repeats too, although the second file does not have it at all.
+        assert_eq!(found.repeated_keys, [2, 1]);
+    }
+
+    #[test]
+    fn rows_without_a_key_never_meet() {
+        let found = matches("k|v\n|1\n |1\na|1", "k|v\n|1\na|1", 9);
+        assert_eq!(partners(&found), [None, None, Some(1)]);
+        assert_eq!(found.without_key, [2, 1]);
+    }
+
+    #[test]
+    fn leading_zeros_and_letter_case_make_another_key() {
+        let found = matches("k|v\n007|1\nA|1", "k|v\n7|1\na|1", 9);
+        assert_eq!(partners(&found), [None, None]);
+    }
+
+    #[test]
+    fn a_key_of_two_columns_is_not_one_glued_text() {
+        let (first, second) = (table("k|l\nA|BC"), table("k|l\nAB|C"));
+        let spec = CompareSpec {
+            key: vec!["k".to_string(), "l".to_string()],
+        };
+        let plan = make_plan(&first, &second, &spec).expect("fits");
+        let sides = Sides {
+            first: &first,
+            second: &second,
+            plan: &plan,
+        };
+        assert_ne!(
+            hash_row(sides, &plan.key, Side::First, 0),
+            hash_row(sides, &plan.key, Side::Second, 0)
+        );
+    }
+
+    #[test]
+    fn one_key_in_every_row_does_not_take_the_square_of_the_rows() {
+        const ROWS: usize = 100_000;
+        let text = |start: usize| {
+            (start..start + ROWS).fold(String::from("k|v"), |text, v| {
+                text + "\nsame|" + &v.to_string()
+            })
+        };
+        // Half of the rows are identical. Every pair of rows would be ten billion tries.
+        let found = matches(&text(0), &text(ROWS / 2), ROWS);
+        assert_eq!(found.partner(ROWS / 2), Some(0));
+        assert_eq!(found.partner(0), Some(ROWS / 2));
+        assert!(Side::BOTH.iter().all(|&side| found.alone(side).is_empty()));
+    }
+}

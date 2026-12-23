@@ -1,0 +1,88 @@
+//! Everything the engine can say about files and settings. These are codes with numbers,
+//! and the window and the console each turn them into sentences.
+
+use alloc::string::String;
+
+/// One of the two files, in the order they were given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    First,
+    Second,
+}
+
+impl Side {
+    pub const BOTH: [Self; 2] = [Self::First, Self::Second];
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Second => 1,
+        }
+    }
+}
+
+/// What a file turned out to be, judged by its content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A ZIP archive, which is what XLSX and ODS files are too.
+    Packed,
+    /// The older Excel format, also used by other old Office files.
+    OldExcel,
+    Pdf,
+}
+
+/// Something unusual in a file that did not stop it from being read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// Rows without a single value. They take no part in the comparison.
+    EmptyRows { count: u64 },
+    /// Rows with fewer or more values than the header. `first` is the line of the first one.
+    UnevenRows {
+        shorter: u64,
+        longer: u64,
+        first: u32,
+    },
+    /// Columns with neither a name nor a value.
+    EmptyColumns { count: usize },
+    /// Columns with values and no name, now called by their letter. `first` is that name.
+    NamelessColumns { count: usize, first: String },
+    /// Names used by more than one column. The later ones got a number. `first` is one of them.
+    RepeatedNames { count: usize, first: String },
+}
+
+/// Why a file cannot be read. A line is counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadProblem {
+    /// No bytes, or nothing in them but empty rows.
+    Empty,
+    NotUtf8 {
+        line: u32,
+    },
+    /// The quotation mark opened in this line is never closed.
+    UnclosedQuote {
+        line: u32,
+    },
+    /// More than a table in memory can hold. The limits are in `cells.rs`.
+    TooLarge,
+    Unsupported(Kind),
+}
+
+/// Why two files cannot be compared with these settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanProblem {
+    NoKey,
+    UnknownColumn {
+        side: Side,
+        name: String,
+    },
+    /// More than one column has this name, apart from letter case and outer spaces.
+    UnclearColumn {
+        side: Side,
+        name: String,
+    },
+    /// The same column was given as a part of the key twice.
+    RepeatedKey {
+        name: String,
+    },
+}

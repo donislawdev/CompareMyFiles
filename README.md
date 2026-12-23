@@ -2,9 +2,9 @@
 
 Compare two lists, tables or documents, and see **why** they differ.
 
-> **Early development.** The window, the page and the command line start, but none of them can compare
-> files yet. There is nothing to download. This page describes what is being built, and it will say so
-> when the first version is ready.
+> **Early development.** The command line can already compare two CSV files. The window and the page
+> start, but they cannot compare anything yet. There is nothing to download. This page describes what
+> is being built, and it will say so when the first version is ready.
 
 ## What it will do
 
