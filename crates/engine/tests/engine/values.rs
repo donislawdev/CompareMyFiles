@@ -117,12 +117,30 @@ fn the_whole_column_shows_how_it_is_written() {
 
 #[test]
 fn codes_are_compared_as_text() {
-    for code in ["007", "1.2.3", "00-123", "A1", "1E5", "2026-02-30", "5 kg"] {
+    for code in [
+        "007",
+        "1.2.3",
+        "00-123",
+        "A1",
+        "1E5",
+        "2026-02-30",
+        "5 kg",
+        "#5/0!",
+    ] {
         assert_eq!(said(&["1.50", code], &["1.5", code]), "x=", "{code}");
         assert_eq!(said(&["1.50", "2"], &["1.5", code]), "xx", "{code}");
     }
     // A word says nothing about the numbers around it.
-    for word in ["", "none", "N/A", "-", "#DIV/0!", "#DZIEL/0!", "#N/D!"] {
+    for word in [
+        "",
+        "none",
+        "N/A",
+        "-",
+        "#DIV/0!",
+        "#DZIEL/0!",
+        "#\u{A1}DIV/0!",
+        "#N/D!",
+    ] {
         assert_eq!(said(&["1.50", word], &["1.5", word]), "~=", "{word}");
         assert_eq!(said(&["1.50", word], &["1.5", "7"]), "~x", "{word}");
     }

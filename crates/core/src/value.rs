@@ -115,8 +115,9 @@ impl Value {
 /// nor a code, so it says nothing about its column. Neither does an Excel error, and one of them
 /// has a zero in every language: `#DIV/0!`, `#DZIEL/0!`.
 pub fn has_digit(text: &str) -> bool {
-    let is_error = text.starts_with('#') && text.ends_with("/0!");
-    !is_error && text.bytes().any(|byte| byte.is_ascii_digit())
+    let is_any = |text: &str| text.bytes().any(|byte| byte.is_ascii_digit());
+    let error = text.strip_prefix('#').and_then(|t| t.strip_suffix("/0!"));
+    is_any(error.unwrap_or(text))
 }
 
 /// The ways in which two texts are one value.
