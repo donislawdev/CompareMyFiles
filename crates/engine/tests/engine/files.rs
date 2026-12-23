@@ -4,7 +4,11 @@
 use std::fs;
 use std::path::PathBuf;
 
-use compare_engine::{File, InputSpec, Kind, Lines, Note, Read, ReadProblem, Reading};
+use compare_engine::{
+    CompareSpec, File, InputSpec, Kind, Lines, Note, PlanProblem, ReadProblem, Stop,
+};
+
+use crate::support;
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/files/csv")
@@ -12,14 +16,7 @@ fn folder() -> PathBuf {
 
 fn read(name: &str) -> Result<File, ReadProblem> {
     let bytes = fs::read(folder().join(name)).expect("the file is there");
-    let mut reading = Reading::new(InputSpec::default());
-    loop {
-        reading.take(&bytes)?;
-        match reading.end()? {
-            Read::Again(next) => reading = next,
-            Read::Done(file) => return Ok(file),
-        }
-    }
+    support::read_bytes(&bytes, InputSpec::default(), 1 << 20)
 }
 
 fn values(file: &File) -> Vec<Vec<String>> {
@@ -154,4 +151,36 @@ fn every_file_of_the_folder_is_tested() {
     tested.extend(REFUSED.iter().map(|(name, _)| *name));
     tested.sort_unstable();
     assert_eq!(there, tested);
+}
+
+/// Nobody says what the key is, so the program has to find one or ask, also when two files have
+/// nothing to do with each other.
+#[test]
+fn any_two_files_get_a_plan_or_a_question() {
+    let is_table = |bytes: &Vec<u8>| support::read_bytes(bytes, InputSpec::default(), 999).is_ok();
+    let files: Vec<Vec<u8>> = fs::read_dir(folder())
+        .expect("the folder")
+        .map(|entry| fs::read(entry.expect("an entry").path()).expect("a file"))
+        .filter(is_table)
+        .collect();
+    let (mut plans, mut questions) = (0, 0);
+    for first in &files {
+        for second in &files {
+            let comparison = support::both([first, second], InputSpec::default());
+            match support::finish(&comparison, &CompareSpec::default()) {
+                Ok(_) => plans += 1,
+                Err(Stop::Settings(problems)) => {
+                    let asked = matches!(problems[..], [PlanProblem::NoKey { .. }]);
+                    assert!(asked, "{problems:?}");
+                    questions += 1;
+                }
+                Err(Stop::Unbalanced(sums)) => panic!("{sums:?}"),
+            }
+        }
+    }
+    // The same table saved in other ways is a plan, and strangers are a question.
+    assert!(
+        plans > 100 && questions > 20,
+        "{plans} plans, {questions} questions"
+    );
 }

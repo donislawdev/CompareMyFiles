@@ -30,6 +30,8 @@ pub enum Mistake {
     },
     /// An option without what belongs after it.
     NoValue { option: &'static str },
+    /// `--same-column` without both names.
+    NotTwoNames,
     /// A value that is not valid text, so no column can have such a name.
     NotText { option: &'static str, given: String },
     /// A separator or an encoding that does not exist.
@@ -44,13 +46,22 @@ pub enum Mistake {
     Files { given: usize },
 }
 
-const KEY: &str = "--key";
+pub const KEY: &str = "--key";
+pub const SAME_COLUMN: &str = "--same-column";
 pub const SEPARATOR: &str = "--separator";
 pub const ENCODING: &str = "--encoding";
 const VERSION: &str = "--version";
 const LICENSE: &str = "--license";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 6] = [KEY, SEPARATOR, ENCODING, "--help", VERSION, LICENSE];
+pub const OPTIONS: [&str; 7] = [
+    KEY,
+    SAME_COLUMN,
+    SEPARATOR,
+    ENCODING,
+    "--help",
+    VERSION,
+    LICENSE,
+];
 const WITH_VALUE: [&str; 3] = [KEY, SEPARATOR, ENCODING];
 /// Words that will be commands. They are taken from the first version on, so that a script
 /// comparing a file with such a name does not change its meaning later.
@@ -61,7 +72,7 @@ struct Seen {
     help: bool,
     alone: Option<&'static str>,
     files: Vec<OsString>,
-    key: Vec<String>,
+    spec: CompareSpec,
     inputs: [InputSpec; 2],
     mistakes: Vec<Mistake>,
 }
@@ -73,8 +84,9 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         return Ok(Request::Help);
     }
     let seen = Seen::from(args);
-    let nothing_else =
-        seen.files.is_empty() && seen.key.is_empty() && seen.inputs == [InputSpec::default(); 2];
+    let nothing_else = seen.files.is_empty()
+        && seen.spec == CompareSpec::default()
+        && seen.inputs == [InputSpec::default(); 2];
     let mut mistakes = seen.mistakes;
     if seen.help && mistakes.is_empty() {
         return Ok(Request::Help);
@@ -100,8 +112,7 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         .any(|m| matches!(m, Mistake::Unknown { .. }));
     match <[OsString; 2]>::try_from(seen.files) {
         Ok(files) if mistakes.is_empty() => {
-            let spec = CompareSpec { key: seen.key };
-            let inputs = seen.inputs;
+            let (spec, inputs) = (seen.spec, seen.inputs);
             Ok(Request::Compare {
                 files,
                 inputs,
@@ -127,18 +138,24 @@ impl Seen {
                 None => (&*text, None),
             };
             if let Some(option) = WITH_VALUE.into_iter().find(|option| *option == name) {
-                let is_option = |a: &OsString| a.to_str().is_some_and(|a| OPTIONS.contains(&a));
                 match joined {
                     // Lossy text and valid text differ only when the argument is not valid.
                     Some(value) if arg.to_str().is_some() => {
                         seen.value(option, Ok(value.to_owned()));
                     }
                     Some(_) => seen.value(option, Err(arg)),
-                    None => match args.next_if(|a| !is_option(a)) {
+                    None => match args.next_if(is_value) {
                         Some(value) => seen.value(option, value.into_string()),
                         None => seen.mistakes.push(Mistake::NoValue { option }),
                     },
                 }
+                continue;
+            }
+            if name == SAME_COLUMN {
+                let names = joined
+                    .is_none()
+                    .then(|| [args.next_if(is_value), args.next_if(is_value)]);
+                seen.same_column(names.unwrap_or_default());
                 continue;
             }
             match &*text {
@@ -160,7 +177,7 @@ impl Seen {
     fn value(&mut self, option: &'static str, value: Result<String, OsString>) {
         let answer = match value {
             Ok(name) if option == KEY => {
-                self.key.push(name);
+                self.spec.key.push(name);
                 Ok(())
             }
             Ok(value) => input::set(&mut self.inputs, option, &value),
@@ -170,6 +187,22 @@ impl Seen {
             }),
         };
         self.mistakes.extend(answer.err());
+    }
+
+    fn same_column(&mut self, names: [Option<OsString>; 2]) {
+        let [Some(first), Some(second)] = names else {
+            return self.mistakes.push(Mistake::NotTwoNames);
+        };
+        match (first.into_string(), second.into_string()) {
+            (Ok(first), Ok(second)) => self.spec.same_columns.push([first, second]),
+            (first, second) => {
+                let wrong = [first, second].into_iter().filter_map(Result::err);
+                self.mistakes.extend(wrong.map(|given| Mistake::NotText {
+                    option: SAME_COLUMN,
+                    given: given.to_string_lossy().into_owned(),
+                }));
+            }
+        }
     }
 
     fn file(&mut self, name: OsString) {
@@ -182,150 +215,14 @@ impl Seen {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use proptest::prelude::*;
-
-    fn ask(args: &[&str]) -> Result<Request, Vec<Mistake>> {
-        read(args.iter().map(OsString::from).collect())
-    }
-
-    fn compare(files: [&str; 2], key: &[&str]) -> Result<Request, Vec<Mistake>> {
-        let key = key.iter().map(ToString::to_string).collect();
-        Ok(Request::Compare {
-            files: files.map(OsString::from),
-            inputs: [InputSpec::default(); 2],
-            spec: CompareSpec { key },
-        })
-    }
-
-    fn unknown(given: &str, meant: Option<&'static str>) -> Mistake {
-        Mistake::Unknown {
-            given: given.into(),
-            meant,
-        }
-    }
-
-    #[test]
-    fn requests() {
-        assert_eq!(ask(&[]), Ok(Request::Help));
-        assert_eq!(ask(&["-h"]), Ok(Request::Help));
-        assert_eq!(ask(&["a.csv", "--help"]), Ok(Request::Help));
-        assert_eq!(ask(&["--version"]), Ok(Request::Version));
-        assert_eq!(ask(&["--license"]), Ok(Request::License));
-        assert_eq!(ask(&["a", "b"]), compare(["a", "b"], &[]));
-        assert_eq!(
-            ask(&["--key", "Id", "a", "--key=Year, month", "b", "--key", "-5"]),
-            compare(["a", "b"], &["Id", "Year, month", "-5"])
-        );
-        assert_eq!(
-            ask(&["--key=x", "--", "-a", "--key"]),
-            compare(["-a", "--key"], &["x"])
-        );
-        // Only the first word can be a command.
-        assert_eq!(
-            ask(&["./check", "check"]),
-            compare(["./check", "check"], &[])
-        );
-    }
-
-    #[test]
-    fn how_the_files_are_written() {
-        let args = ["a", "--separator", ";", "b", "--encoding=second=latin2"];
-        let Ok(Request::Compare { inputs, .. }) = ask(&args) else {
-            panic!("{:?}", ask(&args));
-        };
-        assert_eq!(inputs.map(|input| input.separator), [Some(b';'); 2]);
-        assert_eq!(
-            inputs.map(|input| input.encoding.map(compare_engine::Encoding::name)),
-            [None, Some("ISO-8859-2")]
-        );
-        let wrong = |option, given: &str| Mistake::WrongValue {
-            option,
-            given: given.into(),
-        };
-        assert_eq!(
-            ask(&[
-                "--separator=no",
-                "--encoding",
-                "klingon",
-                "a",
-                "b",
-                "--separator"
-            ]),
-            Err(vec![
-                wrong(SEPARATOR, "no"),
-                wrong(ENCODING, "klingon"),
-                Mistake::NoValue { option: SEPARATOR },
-            ])
-        );
-        let option = VERSION;
-        assert_eq!(
-            ask(&["--separator=tab", VERSION]),
-            Err(vec![Mistake::NotAlone { option }])
-        );
-    }
-
-    #[test]
-    fn mistakes_are_all_named_at_once() {
-        assert_eq!(
-            ask(&["check", "--kye", "Id", "--colour", "--key"]),
-            Err(vec![
-                Mistake::Reserved { word: "check" },
-                unknown("--kye", Some("--key")),
-                unknown("--colour", None),
-                Mistake::NoValue { option: "--key" },
-            ])
-        );
-        assert_eq!(ask(&["a"]), Err(vec![Mistake::Files { given: 1 }]));
-        assert_eq!(
-            ask(&["a", "b", "c"]),
-            Err(vec![Mistake::Files { given: 3 }])
-        );
-        assert_eq!(
-            ask(&["--key", "--help"]),
-            Err(vec![
-                Mistake::NoValue { option: "--key" },
-                Mistake::Files { given: 0 },
-            ])
-        );
-        assert_eq!(
-            ask(&["--version", "a"]),
-            Err(vec![Mistake::NotAlone {
-                option: "--version"
-            }])
-        );
-        assert_eq!(
-            ask(&["--versoin", "-"]),
-            Err(vec![
-                unknown("--versoin", Some("--version")),
-                unknown("-", None),
-            ])
-        );
-    }
-
-    proptest! {
-        #[test]
-        fn any_arguments_are_answered(args in proptest::collection::vec(
-            prop_oneof![
-                Just("--key".to_owned()), Just("--key=".to_owned()), Just("--".to_owned()),
-                Just("-V".to_owned()), Just("check".to_owned()), ".{0,8}", "-.{0,8}",
-            ],
-            0..7,
-        )) {
-            match read(args.iter().map(OsString::from).collect()) {
-                // Nothing the person wrote may get lost.
-                Ok(Request::Compare { files, spec, .. }) => {
-                    let split = args.iter().filter(|a| *a == "--key").count();
-                    let ends = args.iter().position(|a| a == "--");
-                    let after = ends.map_or(0, |at| args[at..].iter().filter(|a| *a == "--key").count());
-                    let marks = split - after + usize::from(ends.is_some());
-                    prop_assert!(files.len() + spec.key.len() + marks >= args.len());
-                }
-                Ok(_) => {}
-                Err(mistakes) => prop_assert!(!mistakes.is_empty()),
-            }
-        }
-    }
+/// Whether this can stand after an option, and is not the next option or the sign before files.
+/// A column with a name like that can still be given as `--key=--help`.
+fn is_value(arg: &OsString) -> bool {
+    arg.to_str().is_none_or(|arg| {
+        let name = arg.split_once('=').map_or(arg, |(name, _)| name);
+        arg != "--" && !OPTIONS.contains(&name)
+    })
 }
+
+#[cfg(test)]
+mod tests;

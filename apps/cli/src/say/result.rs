@@ -1,8 +1,8 @@
 //! The result of a comparison.
 
-use compare_engine::{Comparison, Layout, Lines, Note, Outcome};
+use compare_engine::{ColumnPair, Comparison, Layout, Lines, Note, Outcome, Table, is_same_name};
 
-use super::{count, list, rows, sign, visible};
+use super::{command, count, list, partnered, rows, sign, visible};
 
 const FILES: [&str; 2] = ["first", "second"];
 
@@ -15,14 +15,9 @@ pub fn result(
     let Outcome { plan, ledger, .. } = outcome;
     let tables = [&comparison.first.table, &comparison.second.table];
     let [first, second] = ledger.files;
-    let key = list(
-        plan.key
-            .iter()
-            .map(|pair| tables[0].names()[pair.first].as_str()),
-    );
-    let compared = plan.compared.len();
+    let how = matched_by(tables, outcome);
     let mut text = format!(
-        "{} ({})  {} ({})\nRows matched by: {key}. Columns compared: {compared}.\n\n\
+        "{} ({})  {} ({})\n{how}\n\n\
          {} changed   {} the same\n\
          {} only in the first file   {} only in the second file\n",
         names[0],
@@ -50,6 +45,19 @@ pub fn result(
             &format!("Columns only in the {} file: {alone}", FILES[i]),
         );
     }
+    for renamed in &outcome.renamed {
+        let [first, second] = names_of(tables, renamed.pair);
+        let hint = format!(
+            "'{}' and '{}' may be one column, with the same value in {} of {}. To compare them, \
+             add {}",
+            visible(first),
+            visible(second),
+            renamed.same,
+            rows(renamed.rows),
+            command::same_column(first, second),
+        );
+        line(&mut text, &hint);
+    }
     if !outcome.differs() {
         line(&mut text, "\nNo differences.");
     }
@@ -61,6 +69,47 @@ pub fn result(
             .for_each(|note| line(&mut text, &format!("  {note}")));
     }
     text
+}
+
+/// The plan, before any number that depends on it.
+fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
+    let plan = &outcome.plan;
+    let compared = match plan.compared.len() {
+        0 => "No other column is in both files, so nothing else was compared.".to_owned(),
+        columns => format!("Columns compared: {columns}."),
+    };
+    if plan.key.is_empty() {
+        return format!("Every row was matched with itself. {compared}");
+    }
+    let key: Vec<String> = plan
+        .key
+        .iter()
+        .map(|pair| key_column(tables, *pair))
+        .collect();
+    let key = key.join(", ");
+    let mut text = format!("Rows matched by: {key}. {compared}");
+    if let [chosen] = plan.key[..]
+        && plan.key_is_chosen
+    {
+        let option = command::key(names_of(tables, chosen)[0]);
+        text +=
+            &format!("\nThe program chose this key. To use the same one every time, add {option}");
+    }
+    text
+}
+
+fn key_column(tables: [&Table; 2], pair: ColumnPair) -> String {
+    let [first, second] = names_of(tables, pair);
+    let mut text = format!("'{}'", visible(first));
+    if !is_same_name(first, second) {
+        text += &format!(" (in the second file '{}')", visible(second));
+    }
+    text
+}
+
+fn names_of(tables: [&Table; 2], pair: ColumnPair) -> [&str; 2] {
+    let [first, second] = tables.map(Table::names);
+    [&first[pair.first], &second[pair.second]]
 }
 
 fn line(text: &mut String, line: &str) {
@@ -79,6 +128,17 @@ fn notes(
         all.push("Both names lead to the same file.".to_owned());
     } else if comparison.identical {
         all.push("The files are identical, byte for byte.".to_owned());
+    }
+    if let Some(better) = outcome.better_key {
+        let tables = [&comparison.first.table, &comparison.second.table];
+        let [name, _] = names_of(tables, better.pair);
+        all.push(format!(
+            "Almost no row found a partner, so this key may be the wrong one. By '{}' {} find one. \
+             To use it, add {}",
+            visible(name),
+            partnered(better, tables),
+            command::key(name)
+        ));
     }
     for (i, file) in [&comparison.first, &comparison.second]
         .into_iter()

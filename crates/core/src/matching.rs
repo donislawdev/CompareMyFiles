@@ -14,7 +14,7 @@ use hashbrown::HashTable;
 use crate::{ColumnPair, Side, Sides, Step};
 
 /// No row. A table has fewer rows than this, because `cells.rs` limits its cells.
-const NONE: u32 = u32::MAX;
+pub const NONE: u32 = u32::MAX;
 
 pub struct Matcher {
     /// Numbers of groups, found by the hash of their key.
@@ -232,7 +232,7 @@ impl Matcher {
 }
 
 /// Rows are counted in `usize` and kept in 4 bytes, which `cells.rs` makes enough.
-fn number(row: usize) -> u32 {
+pub fn number(row: usize) -> u32 {
     u32::try_from(row).unwrap_or(NONE)
 }
 
@@ -255,17 +255,33 @@ fn same_row(sides: Sides, columns: &[ColumnPair], first: u32, second: u32) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Plan;
     use crate::table::tests::table;
-    use crate::{CompareSpec, make_plan};
     use alloc::string::{String, ToString};
+    use core::ops::Range;
+
+    /// A plan for two tables with the same columns.
+    fn by_columns(key: Range<usize>, compared: Range<usize>) -> Plan {
+        let pairs = |columns: Range<usize>| {
+            let pair = |column| ColumnPair {
+                first: column,
+                second: column,
+            };
+            columns.map(pair).collect()
+        };
+        Plan {
+            key: pairs(key),
+            key_is_chosen: false,
+            compared: pairs(compared),
+            alone: [Vec::new(), Vec::new()],
+        }
+    }
 
     /// Partners by row, for tables with the columns `k` and `v`.
     fn matches(first: &str, second: &str, step: usize) -> Matches {
         let (first, second) = (table(first), table(second));
-        let spec = CompareSpec {
-            key: vec!["k".to_string()],
-        };
-        let plan = make_plan(&first, &second, &spec).expect("fits");
+        // The key is the first column, and every other one is compared.
+        let plan = by_columns(0..1, 1..2);
         let sides = Sides {
             first: &first,
             second: &second,
@@ -321,10 +337,7 @@ mod tests {
     #[test]
     fn a_key_of_two_columns_is_not_one_glued_text() {
         let (first, second) = (table("k|l\nA|BC"), table("k|l\nAB|C"));
-        let spec = CompareSpec {
-            key: vec!["k".to_string(), "l".to_string()],
-        };
-        let plan = make_plan(&first, &second, &spec).expect("fits");
+        let plan = by_columns(0..2, 0..0);
         let sides = Sides {
             first: &first,
             second: &second,
