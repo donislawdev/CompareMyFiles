@@ -1,0 +1,4 @@
+# Limits of the shape lints in Cargo.toml. A function that needs more is split first.
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 20
+excessive-nesting-threshold = 5

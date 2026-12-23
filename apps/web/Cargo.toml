@@ -1,0 +1,18 @@
+[package]
+name = "compare-web"
+description = "The engine for the page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+compare-engine.workspace = true
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

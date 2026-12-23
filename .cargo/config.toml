@@ -1,0 +1,5 @@
+# The C runtime goes into the programs on Windows. Without this they need
+# vcruntime140.dll, which Windows does not ship, and they do not start on a clean
+# computer. A RUSTFLAGS variable replaces this setting without a word, so nothing sets one.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

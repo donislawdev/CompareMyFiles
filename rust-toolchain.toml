@@ -1,0 +1,5 @@
+# The compiler of every build, on every computer. Raising it is a change of its own.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

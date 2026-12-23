@@ -1,0 +1,45 @@
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: var(--size-body) / var(--line) var(--font);
+}
+
+.start {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-m);
+  min-height: 100vh;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: var(--space-l);
+}
+
+.start h1 {
+  margin: 0;
+  font-size: var(--size-title);
+  line-height: 1.15;
+}
+
+.start p {
+  margin: 0;
+}
+
+.start-promise {
+  font-size: var(--size-large);
+}
+
+.start-engine {
+  margin-top: var(--space-s);
+  color: var(--text-quiet);
+}
+
+.start-engine[data-state="ready"] {
+  color: var(--good);
+}
+
+.start-engine[data-state="failed"] {
+  color: var(--bad);
+}

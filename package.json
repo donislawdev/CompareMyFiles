@@ -1,0 +1,43 @@
+{
+  "name": "compare-my-files",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "engine": "cargo run --locked --quiet -p build-web",
+    "format": "prettier --write apps/ui apps/desktop/tauri.conf.json apps/desktop/capabilities package.json .oxlintrc.json",
+    "format:check": "prettier --check apps/ui apps/desktop/tauri.conf.json apps/desktop/capabilities package.json .oxlintrc.json",
+    "lint": "oxlint apps/ui",
+    "types": "tsc --noEmit -p apps/ui",
+    "test": "vitest run --root apps/ui",
+    "check": "npm run format:check && npm run lint && npm run types && npm test",
+    "dev:window": "vite apps/ui --mode window",
+    "dev:page": "vite apps/ui --mode page",
+    "build:window": "vite build apps/ui --mode window",
+    "build:page": "vite build apps/ui --mode page",
+    "preview:page": "vite preview apps/ui --mode page",
+    "window": "cd apps/desktop && tauri dev",
+    "window:build": "cd apps/desktop && tauri build --no-bundle"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

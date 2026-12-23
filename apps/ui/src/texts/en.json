@@ -1,0 +1,8 @@
+{
+  "app.name": "Compare My Files",
+  "app.promise": "Compare two lists, tables or documents, and see why they differ.",
+  "app.early": "This is an early development version. It cannot compare files yet.",
+  "engine.starting": "Starting the comparison engine\u2026",
+  "engine.ready": "The comparison engine is ready. Version {version}.",
+  "engine.failed": "The comparison engine did not start, so files cannot be compared. Close the program or this page and open it again."
+}

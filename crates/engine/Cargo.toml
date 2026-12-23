@@ -1,0 +1,11 @@
+[package]
+name = "compare-engine"
+description = "The one contract the window, the page and the command line talk to"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

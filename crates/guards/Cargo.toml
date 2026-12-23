@@ -1,0 +1,14 @@
+[package]
+name = "guards"
+description = "Tests that hold the shape of the repository, not a part of any program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

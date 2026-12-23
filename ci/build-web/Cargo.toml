@@ -1,0 +1,14 @@
+[package]
+name = "build-web"
+description = "Builds the engine for the page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+wasm-bindgen-cli-support = "=0.2.130"
+
+[lints]
+workspace = true

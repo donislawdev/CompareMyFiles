@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window may only ask our own commands. It has no access to files, the shell or the network.",
+  "windows": ["main"],
+  "permissions": []
+}

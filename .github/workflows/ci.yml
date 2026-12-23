@@ -1,0 +1,99 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+# A newer push to a pull request ends the run of the older one, whose answer nobody needs.
+# On main every commit is checked to the end.
+concurrency:
+  group: build-and-test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+      # rustup is on every runner and reads the version from rust-toolchain.toml.
+      - name: Install the pinned Rust
+        run: rustup toolchain install
+      # https://v2.tauri.app/start/prerequisites/
+      - name: Install the libraries of the window
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libwebkit2gtk-4.1-dev build-essential libssl-dev \
+            libxdo-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - run: npm ci --ignore-scripts
+      - name: Build the engine for the page
+        run: npm run engine
+      - name: Check the interface
+        run: npm run check
+      - run: npm run build:page
+      # The window is compiled together with its interface, so that is built before clippy.
+      - run: npm run build:window
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # In a test, stopping at once is the point. A program has to handle the error.
+      - name: The programs do not stop on an error
+        run: cargo clippy --locked --workspace --lib --bins -- -D clippy::unwrap_used -D clippy::panic -D clippy::exit
+      - run: cargo test --locked --workspace
+      - run: npm run window:build
+      - run: cargo build --locked --release -p compare-my-files
+      - run: ./target/release/compare-my-files --version
+        shell: bash
+
+  # Licences, and the promise that nothing in the programs talks to the network. New
+  # vulnerabilities are not asked about here, because the answer changes without a change in
+  # this repository and would turn every commit red at once.
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check licenses bans sources
+          arguments: --workspace --all-features
+
+  # What no build reads: the workflows and the spelling.
+  texts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install typos and zizmor
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --disable-pip-version-check --quiet \
+            --require-hashes --only-binary :all: --requirement ci/lint-requirements.txt
+      - name: Workflows are valid
+        if: ${{ !cancelled() }}
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -color
+      - name: Workflows are safe
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/tools/bin/zizmor" --no-progress .github'
+      - name: Spelling
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/tools/bin/typos"'

@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/cli", "apps/desktop", "apps/web", "ci/build-web"]
+
+# The version of the window, the page and the command line, written once.
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/donislawdev/CompareMyFiles"
+publish = false
+
+[workspace.dependencies]
+compare-engine = { path = "crates/engine" }
+
+# Every crate opts in with `[lints] workspace = true`, which crates/guards checks.
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# Shape of a function. The limits are in clippy.toml.
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+# Left behind by accident.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# A number that silently changes on the way: a count of rows, a size, a position.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+# An error dropped in a way that looks like a mistake.
+unused_result_ok = "warn"
+collection_is_never_read = "warn"
+path_buf_push_overwrite = "warn"
+# A lock held for longer than it looks, which is how a window stops answering.
+significant_drop_in_scrutinee = "warn"
+# `_ =>` where one variant is left, so a variant added later is handled by nobody.
+match_wildcard_for_single_variants = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# The page. Measured on 2026-12-23: optimising for size made the engine a quarter
+# slower and not smaller, so it is built for speed like the programs.
+[profile.web]
+inherits = "release"
+lto = "fat"
+panic = "abort"

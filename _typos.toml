@@ -1,0 +1,15 @@
+# Spelling, checked by .github/workflows/ci.yml. A word added here has its reason.
+# A real mistake is fixed instead.
+[files]
+extend-exclude = [
+    # Data the readers are tested on, with broken words on purpose.
+    "tests/files/",
+    # Quoted exactly as its authors wrote it.
+    "LICENSE",
+]
+
+[default.extend-words]
+# Polish plural forms of "row", in a test of plural forms.
+wiersz = "wiersz"
+wiersze = "wiersze"
+wierszy = "wierszy"

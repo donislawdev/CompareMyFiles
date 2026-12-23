@@ -1,0 +1,24 @@
+/*
+ * Every colour, size and font of the interface. Other style files only use these names,
+ * which test/styles.test.ts checks. The values are temporary until the look is chosen.
+ */
+:root {
+  color-scheme: light dark;
+
+  --surface: light-dark(#ffffff, #16191d);
+  --text: light-dark(#1b1f24, #eceff2);
+  --text-quiet: light-dark(#4d5661, #a9b2bd);
+  --good: light-dark(#0b6b3a, #6fd39b);
+  --bad: light-dark(#a3221b, #ff9a92);
+
+  --font: system-ui, sans-serif;
+  --size-body: 1rem;
+  --size-large: 1.25rem;
+  --size-title: 2.25rem;
+  --line: 1.5;
+
+  --space-s: 0.5rem;
+  --space-m: 1rem;
+  --space-l: 2rem;
+  --measure: 38rem;
+}
