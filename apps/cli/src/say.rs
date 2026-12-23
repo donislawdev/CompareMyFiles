@@ -1,13 +1,16 @@
 //! Every sentence of the command line. The engine gives codes and numbers, and here they
 //! become text. It is always English and never depends on the language of the system.
 
+mod command;
 mod problems;
 mod result;
 
 pub use problems::{changed, not_opened, not_read, not_written, unbalanced, wrong_settings};
 pub use result::result;
 
-use crate::args::{Mistake, SEPARATOR, SIGNS};
+use compare_engine::{KeyGuess, Table};
+
+use crate::args::{Mistake, SAME_COLUMN, SEPARATOR, SIGNS};
 
 pub const HELP: &str = "\
 Compare two CSV files and see how many rows differ.
@@ -15,11 +18,15 @@ Compare two CSV files and see how many rows differ.
 This is an early development version. It reads CSV and other text files with a separator
 between the values, and compares the values exactly as they are written.
 
-Usage: compare-my-files FIRST SECOND --key COLUMN
+Usage: compare-my-files FIRST SECOND [OPTIONS]
 
 Options:
       --key COLUMN      The column that says which rows belong together, such as an ID.
-                        Give it more than once when only several columns together do
+                        Give it more than once when only several columns together do.
+                        Without this option the program chooses a column and says which one
+      --same-column NAME NAME
+                        One column that has two names: the name in the first file and then
+                        the name in the second file
       --separator SIGN  What stands between the values: comma, semicolon, tab, pipe, space
                         or another sign. Without this option the program finds it out
       --encoding NAME   How the letters are saved, such as utf-8, windows-1250 or utf-16le.
@@ -72,6 +79,14 @@ fn rows(number: u64) -> String {
     count(number, "row", "rows")
 }
 
+/// `4 of 20 rows`. In a long file only a part of the rows is looked at, and that has to be said.
+fn partnered(guess: KeyGuess, tables: [&Table; 2]) -> String {
+    let all = tables.iter().any(|table| table.rows() == guess.looked_at);
+    let looked_at = if all { "" } else { " looked at" };
+    let of = rows(guess.looked_at as u64);
+    format!("{} of {of}{looked_at}", guess.partnered)
+}
+
 /// The separator as a person calls it, in the word that `--separator` takes.
 fn sign(separator: u8) -> String {
     let named = SIGNS.iter().find(|(_, sign)| *sign == separator);
@@ -114,6 +129,10 @@ pub fn mistake(mistake: &Mistake) -> String {
             };
             format!("error: '{option}' needs a value after it.{hint}")
         }
+        Mistake::NotTwoNames => format!(
+            "error: '{SAME_COLUMN}' needs two names after it: the name of the column in the first \
+             file and its name in the second file. For example: {SAME_COLUMN} Price Cost"
+        ),
         Mistake::WrongValue { option, given } => {
             let allowed = if *option == SEPARATOR {
                 "Give comma, semicolon, tab, pipe, space or one sign that is not a letter, a \

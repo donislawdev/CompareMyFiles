@@ -4,24 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// One of the two files, in the order they were given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    First,
-    Second,
-}
-
-impl Side {
-    pub const BOTH: [Self; 2] = [Self::First, Self::Second];
-
-    #[must_use]
-    pub const fn index(self) -> usize {
-        match self {
-            Self::First => 0,
-            Self::Second => 1,
-        }
-    }
-}
+use crate::pair::{ColumnPair, KeyGuess, Side};
 
 /// What a file turned out to be, judged by its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +96,13 @@ pub enum ReadProblem {
 /// Why two files cannot be compared with these settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanProblem {
-    NoKey,
+    /// No key was given, and no column is good enough to be chosen.
+    NoKey {
+        /// The best of them, when it leads any row to a partner.
+        best: Option<KeyGuess>,
+        /// Columns with different names that would do together.
+        renamed: Option<ColumnPair>,
+    },
     UnknownColumn {
         side: Side,
         name: String,
@@ -125,6 +114,16 @@ pub enum PlanProblem {
     },
     /// The same column was given as a part of the key twice.
     RepeatedKey {
+        name: String,
+    },
+    /// The same column was given two partners.
+    RepeatedColumn {
+        side: Side,
+        name: String,
+    },
+    /// This name leads to two different columns, because one of them was given a partner with
+    /// another name.
+    UnclearKey {
         name: String,
     },
 }

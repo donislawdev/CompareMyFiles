@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 
-use compare_engine::{CompareSpec, Comparison, InputSpec, Outcome, Plan, Progress, Unbalanced};
+use compare_engine::{CompareSpec, Comparison, InputSpec, Outcome, Progress, Stop, Unbalanced};
 
 use crate::exit::Failure;
 use crate::{exit, load, say};
@@ -30,13 +30,15 @@ pub fn compare(
         second,
         identical,
     };
-    let plan = comparison.plan(spec).map_err(|problems| Failure {
-        code: exit::WRONG_ARGUMENTS,
-        text: say::wrong_settings(&names, &comparison, &problems),
-    })?;
-    let outcome = finish(&comparison, plan).map_err(|Unbalanced(sums)| Failure {
-        code: exit::OUR_MISTAKE,
-        text: say::unbalanced(&sums),
+    let outcome = finish(&comparison, spec).map_err(|stop| match stop {
+        Stop::Settings(problems) => Failure {
+            code: exit::WRONG_ARGUMENTS,
+            text: say::wrong_settings(&names, &comparison, &problems),
+        },
+        Stop::Unbalanced(Unbalanced(sums)) => Failure {
+            code: exit::OUR_MISTAKE,
+            text: say::unbalanced(&sums),
+        },
     })?;
     let code = if outcome.differs() {
         exit::DIFFERENT
@@ -48,8 +50,8 @@ pub fn compare(
     Ok(Answer { text, code })
 }
 
-fn finish(comparison: &Comparison, plan: Plan) -> Result<Outcome, Unbalanced> {
-    let mut work = comparison.start(plan);
+fn finish(comparison: &Comparison, spec: &CompareSpec) -> Result<Outcome, Stop> {
+    let mut work = comparison.start(spec).map_err(Stop::Settings)?;
     loop {
         match comparison.step(work)? {
             Progress::More(next) => work = next,

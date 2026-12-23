@@ -8,18 +8,27 @@ extern crate alloc;
 
 mod cells;
 mod differences;
+mod key;
 mod ledger;
 mod matching;
+mod pair;
 mod plan;
+mod planner;
 mod problem;
+mod renamed;
+mod sample;
 mod table;
 
 pub use cells::{Cells, CellsBuilder, Column};
 pub use differences::{Comparer, Differences};
+pub use key::KeySearch;
 pub use ledger::{Count, Ledger, Unbalanced};
 pub use matching::{Matcher, Matches};
-pub use plan::{ColumnPair, CompareSpec, Plan, Sides, make_plan};
-pub use problem::{Kind, Lines, Note, PlanProblem, ReadProblem, Side};
+pub use pair::{ColumnPair, KeyGuess, Side};
+pub use plan::{CompareSpec, Plan, Sides};
+pub use planner::Planner;
+pub use problem::{Kind, Lines, Note, PlanProblem, ReadProblem};
+pub use renamed::{Renamed, RenamedSearch};
 pub use table::Table;
 
 /// Long work is done in steps, so that the one who asked can show progress or stop.

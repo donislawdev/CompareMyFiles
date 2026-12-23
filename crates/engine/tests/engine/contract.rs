@@ -3,26 +3,12 @@
 use std::collections::BTreeMap;
 
 use compare_engine::{
-    CompareSpec, Comparison, Encoding, File, InputSpec, Kind, Ledger, Note, Outcome, PlanProblem,
-    Progress, Read, ReadProblem, Reading, Side, Step,
+    CompareSpec, Comparison, Encoding, File, InputSpec, Kind, Ledger, Note, Outcome, ReadProblem,
+    Side,
 };
 use proptest::prelude::*;
 
-/// Reads bytes cut into pieces of this size.
-fn read_bytes(bytes: &[u8], spec: InputSpec, size: usize) -> Result<File, ReadProblem> {
-    let mut reading = Reading::new(spec);
-    loop {
-        for piece in bytes.chunks(size) {
-            if reading.take(piece)? == Step::Done {
-                break;
-            }
-        }
-        match reading.end()? {
-            Read::Again(next) => reading = next,
-            Read::Done(file) => return Ok(file),
-        }
-    }
-}
+use crate::support::{self, pair, read_bytes};
 
 /// How a person would see the file: names, rows and what was unusual.
 fn shown(file: &File) -> (Vec<String>, Vec<Vec<String>>) {
@@ -37,34 +23,12 @@ fn shown(file: &File) -> (Vec<String>, Vec<Vec<String>>) {
     (table.names().to_vec(), (0..table.rows()).map(row).collect())
 }
 
-fn read(text: &str) -> File {
-    let spec = InputSpec {
-        encoding: None,
-        separator: Some(b','),
-    };
-    read_bytes(text.as_bytes(), spec, 1 << 20).expect("a table")
-}
-
 fn compare(comparison: &Comparison, key: &[&str]) -> Outcome {
-    // Every setting is named here, so a new one does not compile until it is tested.
     let spec = CompareSpec {
         key: key.iter().map(ToString::to_string).collect(),
+        ..CompareSpec::default()
     };
-    let mut work = comparison.start(comparison.plan(&spec).expect("fits"));
-    loop {
-        match comparison.step(work).expect("the sums agree") {
-            Progress::More(next) => work = next,
-            Progress::Done(outcome) => return outcome,
-        }
-    }
-}
-
-fn pair(first: &str, second: &str) -> Comparison {
-    Comparison {
-        first: read(first),
-        second: read(second),
-        identical: false,
-    }
+    support::finish(comparison, &spec).expect("a result")
 }
 
 #[test]
@@ -81,8 +45,6 @@ fn other_settings_do_not_need_the_files_again() {
     assert_eq!(by(&["a"]), (0, 2, [0, 0]));
     assert_eq!(by(&["b"]), (0, 2, [0, 0]));
     assert_eq!(by(&["a", "b"]), (0, 0, [2, 2]));
-    let spec = CompareSpec { key: Vec::new() };
-    assert_eq!(files.plan(&spec), Err(vec![PlanProblem::NoKey]));
 }
 
 #[test]

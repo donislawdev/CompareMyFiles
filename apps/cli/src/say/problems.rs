@@ -1,11 +1,15 @@
 //! Why there is no result.
 
+use std::fmt::Write;
 use std::io;
 use std::path::Path;
 
-use compare_engine::{Comparison, Kind, Ledger, PlanProblem, ReadProblem, Side, Table};
+use compare_engine::{
+    ColumnPair, Comparison, KeyGuess, Kind, Ledger, PlanProblem, ReadProblem, Side, Table,
+};
 
-use super::{OUR_MISTAKE, list, sign, visible};
+use super::{OUR_MISTAKE, command, list, partnered, sign, visible};
+use crate::args::SAME_COLUMN;
 use crate::closest::closest;
 
 /// The system answers in its own language, so our sentence goes first.
@@ -83,43 +87,16 @@ pub fn wrong_settings(
     // The names of the columns are shown once for each file, below everything that is wrong.
     let mut show = [false; 2];
     for problem in problems {
-        lines.push(match problem {
-            PlanProblem::NoKey => {
-                show = [true; 2];
-                "error: no key was given. Add --key with the name of the column that says which \
-                 rows belong together, such as an ID."
-                    .to_owned()
+        lines.push(wrong_setting(names, tables, problem));
+        match problem {
+            PlanProblem::UnknownColumn { side, .. } | PlanProblem::UnclearColumn { side, .. } => {
+                show[side.index()] = true;
             }
-            PlanProblem::UnknownColumn { side, name } => {
-                let i = side.index();
-                show[i] = true;
-                let known = tables[i].names().iter().map(String::as_str);
-                let hint = closest(name, known).map_or(String::new(), |name| {
-                    format!(" Did you mean '{}'?", visible(name))
-                });
-                format!(
-                    "error: '{}' has no column '{}'.{hint}",
-                    names[i],
-                    visible(name)
-                )
-            }
-            PlanProblem::UnclearColumn { side, name } => {
-                let i = side.index();
-                show[i] = true;
-                format!(
-                    "error: '{}' has more than one column like '{}'. Write the name exactly as in \
-                     the file.",
-                    names[i],
-                    visible(name)
-                )
-            }
-            PlanProblem::RepeatedKey { name } => {
-                format!(
-                    "error: the column '{}' was given as the key twice.",
-                    visible(name)
-                )
-            }
-        });
+            PlanProblem::NoKey { .. } => show = [true; 2],
+            PlanProblem::RepeatedKey { .. }
+            | PlanProblem::RepeatedColumn { .. }
+            | PlanProblem::UnclearKey { .. } => {}
+        }
     }
     for side in Side::BOTH
         .map(Side::index)
@@ -133,6 +110,90 @@ pub fn wrong_settings(
         ));
     }
     lines.join("\n")
+}
+
+fn wrong_setting(names: &[String; 2], tables: [&Table; 2], problem: &PlanProblem) -> String {
+    match problem {
+        PlanProblem::NoKey { best, renamed } => no_key(names, tables, *best, *renamed),
+        PlanProblem::UnknownColumn { side, name } => {
+            let i = side.index();
+            let known = tables[i].names().iter().map(String::as_str);
+            let hint = match closest(name, known) {
+                Some(meant) => format!(" Did you mean '{}'?", visible(meant)),
+                None if tables[1 - i].names().contains(name) => format!(
+                    " If it has another name there, give both names after {SAME_COLUMN}, the one \
+                     in the first file first."
+                ),
+                None => String::new(),
+            };
+            format!(
+                "error: '{}' has no column '{}'.{hint}",
+                names[i],
+                visible(name)
+            )
+        }
+        PlanProblem::UnclearColumn { side, name } => format!(
+            "error: '{}' has more than one column like '{}'. Write the name exactly as in the file.",
+            names[side.index()],
+            visible(name)
+        ),
+        PlanProblem::RepeatedKey { name } => format!(
+            "error: the column '{}' was given as the key twice.",
+            visible(name)
+        ),
+        PlanProblem::RepeatedColumn { side, name } => format!(
+            "error: the column '{}' of '{}' was given after {SAME_COLUMN} twice. A column can be \
+             the same as one other column.",
+            visible(name),
+            names[side.index()]
+        ),
+        PlanProblem::UnclearKey { name } => format!(
+            "error: '{}' is not clear as the key. Both files have such a column, but {SAME_COLUMN} \
+             gives one of them another partner. Use the other name of the column you mean.",
+            visible(name)
+        ),
+    }
+}
+
+/// Nothing is guessed here. What the program noticed is said with the option that confirms it.
+fn no_key(
+    names: &[String; 2],
+    tables: [&Table; 2],
+    best: Option<KeyGuess>,
+    renamed: Option<ColumnPair>,
+) -> String {
+    let mut text = "error: the program cannot tell which rows belong together. It looks for a \
+                    column with a different value in each row, such as an ID, that has the same \
+                    values in both files."
+        .to_owned();
+    if let Some(pair) = renamed {
+        let [first, second] = [pair.first, pair.second];
+        let (first, second) = (&tables[0].names()[first], &tables[1].names()[second]);
+        write!(
+            text,
+            "\n'{}' in '{}' and '{}' in '{}' have such values. If they are one column, add {}",
+            visible(first),
+            names[0],
+            visible(second),
+            names[1],
+            command::same_column(first, second)
+        )
+        .expect("text in memory");
+    }
+    if let Some(best) = best {
+        let name = &tables[0].names()[best.pair.first];
+        write!(
+            text,
+            "\nThe closest one is '{}', but by it only {} find a partner. If it is the right one, \
+             add {}",
+            visible(name),
+            partnered(best, tables),
+            command::key(name)
+        )
+        .expect("text in memory");
+    }
+    text + "\nTo choose the column yourself, add --key with its name. When only several columns \
+            together tell the rows apart, give --key for each of them."
 }
 
 fn columns(table: &Table) -> String {
