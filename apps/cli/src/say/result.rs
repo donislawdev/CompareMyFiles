@@ -1,8 +1,8 @@
 //! The result of a comparison.
 
-use compare_engine::{Comparison, Note, Outcome};
+use compare_engine::{Comparison, Layout, Lines, Note, Outcome};
 
-use super::{count, list, rows, visible};
+use super::{count, list, rows, sign, visible};
 
 const FILES: [&str; 2] = ["first", "second"];
 
@@ -85,6 +85,7 @@ fn notes(
         .enumerate()
     {
         let mut add = |note: String| all.push(format!("{}: {note}.", names[i]));
+        layout(&file.layout).into_iter().for_each(&mut add);
         file.notes.iter().for_each(|n| add(note(n)));
         let without_key = outcome.matches.without_key[i] as u64;
         if without_key > 0 {
@@ -106,18 +107,53 @@ fn notes(
     all
 }
 
+/// How the file was read, when it is not the plain way: UTF-8 with commas.
+fn layout(layout: &Layout) -> Option<String> {
+    let encoding = (!layout.encoding.is_utf_8()).then(|| layout.encoding.name());
+    let separator = match layout.separator {
+        Some(b',') => None,
+        Some(other) => Some(format!("values separated by {}", sign(other))),
+        None => Some("one value in each row, because no separator was found".to_owned()),
+    };
+    let guess = if layout.guessed {
+        ". The file does not say its encoding, so this is a guess. If letters look wrong, use \
+         --encoding"
+    } else {
+        ""
+    };
+    let how = match (encoding, separator) {
+        (None, None) => return None,
+        (Some(encoding), None) => format!("read as {encoding}"),
+        (None, Some(separator)) => format!("read as {separator}"),
+        (Some(encoding), Some(separator)) => format!("read as {encoding}, {separator}"),
+    };
+    Some(how + guess)
+}
+
+/// `line 4`, or `lines 4, 7 and more`.
+fn places(lines: &Lines) -> String {
+    let mut shown: Vec<String> = lines.first.iter().map(ToString::to_string).collect();
+    if lines.more {
+        shown.push("more".to_owned());
+    }
+    match shown.split_last() {
+        Some((last, [])) => format!("line {last}"),
+        Some((last, others)) => format!("lines {} and {last}", others.join(", ")),
+        None => String::new(),
+    }
+}
+
 fn note(note: &Note) -> String {
     match note {
-        Note::EmptyRows { count } => {
-            format!(
-                "{} skipped",
-                self::count(*count, "empty row was", "empty rows were")
-            )
-        }
+        Note::EmptyRows(lines) => format!(
+            "{} skipped, in {}",
+            count(lines.count, "empty row was", "empty rows were"),
+            places(lines)
+        ),
         Note::UnevenRows {
             shorter,
             longer,
-            first,
+            lines,
         } => {
             let shorter = (*shorter > 0)
                 .then(|| count(*shorter, "row has fewer values", "rows have fewer values"));
@@ -125,10 +161,23 @@ fn note(note: &Note) -> String {
                 .then(|| count(*longer, "row has more values", "rows have more values"));
             let both: Vec<String> = [shorter, longer].into_iter().flatten().collect();
             format!(
-                "{} than the header, starting in line {first}",
-                both.join(" and ")
+                "{} than the header, in {}",
+                both.join(" and "),
+                places(lines)
             )
         }
+        Note::UnreadableCharacters(lines) => format!(
+            "{} not be read and became '\u{FFFD}', in {}. The file is damaged there, or its \
+             encoding is another one",
+            count(lines.count, "character could", "characters could"),
+            places(lines)
+        ),
+        Note::TextAfterQuote(lines) => format!(
+            "{} on after the closing quotation mark, in {}. A mark that belongs to a value has to \
+             be written twice, or it gets lost",
+            count(lines.count, "value goes", "values go"),
+            places(lines)
+        ),
         Note::EmptyColumns { count } => format!(
             "{} skipped",
             self::count(

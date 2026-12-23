@@ -2,6 +2,7 @@
 //! and the window and the console each turn them into sentences.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 /// One of the two files, in the order they were given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,19 +31,58 @@ pub enum Kind {
     /// The older Excel format, also used by other old Office files.
     OldExcel,
     Pdf,
+    /// A web page or another file with tags. Many systems save one under the name of a table.
+    Markup,
+    /// Nothing a person could read in an editor.
+    NotText,
+}
+
+/// Where in a file something was seen: how many times, and the first few lines.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lines {
+    pub count: u64,
+    pub first: Vec<u32>,
+    /// There are more lines than those in `first`.
+    pub more: bool,
+}
+
+impl Lines {
+    const NAMED: usize = 5;
+
+    pub fn add(&mut self, line: u32) {
+        self.count += 1;
+        if self.first.last() == Some(&line) {
+            return;
+        }
+        if self.first.len() < Self::NAMED {
+            self.first.push(line);
+        } else {
+            self.more = true;
+        }
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
 }
 
 /// Something unusual in a file that did not stop it from being read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
     /// Rows without a single value. They take no part in the comparison.
-    EmptyRows { count: u64 },
-    /// Rows with fewer or more values than the header. `first` is the line of the first one.
+    EmptyRows(Lines),
+    /// Rows with fewer or more values than the header.
     UnevenRows {
         shorter: u64,
         longer: u64,
-        first: u32,
+        lines: Lines,
     },
+    /// Places that mean nothing in the encoding of the file. Each is shown as U+FFFD.
+    UnreadableCharacters(Lines),
+    /// Values that go on after their closing quotation mark, as in `"5" pipe"`. Most often a
+    /// mark inside the value was not written twice, and now it is missing from the value.
+    TextAfterQuote(Lines),
     /// Columns with neither a name nor a value.
     EmptyColumns { count: usize },
     /// Columns with values and no name, now called by their letter. `first` is that name.
@@ -56,8 +96,10 @@ pub enum Note {
 pub enum ReadProblem {
     /// No bytes, or nothing in them but empty rows.
     Empty,
-    NotUtf8 {
-        line: u32,
+    /// Two signs would both split the file into even rows, so only a person can tell.
+    UnclearSeparator {
+        first: u8,
+        second: u8,
     },
     /// The quotation mark opened in this line is never closed.
     UnclosedQuote {

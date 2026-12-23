@@ -48,7 +48,7 @@ impl Ledger {
                 rows: table.rows() as u64,
                 paired: same + changed,
                 alone: matches.alone(side).len() as u64,
-                empty: table.empty_rows(),
+                empty: table.empty_rows().count,
             }
         });
         Self {

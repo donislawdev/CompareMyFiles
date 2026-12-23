@@ -33,6 +33,8 @@ dist/
 gen/
 pkg/
 __pycache__/
+# What a test with random data found. The case becomes a test of its own instead.
+*.proptest-regressions
 
 # Local state and secrets, wherever they appear
 .env

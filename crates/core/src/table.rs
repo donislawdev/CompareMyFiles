@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::{Cells, Column, Note, ReadProblem};
+use crate::{Cells, Column, Lines, Note, ReadProblem};
 
 /// The first row with a value is the header. Choosing another one will not read the file again,
 /// because the cells stay as they are.
@@ -36,7 +36,7 @@ impl Table {
     }
 
     #[must_use]
-    pub fn empty_rows(&self) -> u64 {
+    pub const fn empty_rows(&self) -> &Lines {
         self.cells.empty_rows()
     }
 
@@ -133,12 +133,12 @@ pub(crate) mod tests {
         let mut builder = CellsBuilder::default();
         for (row, line) in text.lines().zip(1..) {
             for cell in row.split('|') {
-                builder.text(cell.as_bytes()).expect("small");
+                builder.text(cell).expect("small");
                 builder.end_cell();
             }
             builder.end_row(line);
         }
-        builder.finish().expect("text")
+        builder.finish()
     }
 
     #[test]

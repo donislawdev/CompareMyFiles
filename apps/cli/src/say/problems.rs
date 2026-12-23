@@ -5,7 +5,7 @@ use std::path::Path;
 
 use compare_engine::{Comparison, Kind, Ledger, PlanProblem, ReadProblem, Side, Table};
 
-use super::{OUR_MISTAKE, list, visible};
+use super::{OUR_MISTAKE, list, sign, visible};
 use crate::closest::closest;
 
 /// The system answers in its own language, so our sentence goes first.
@@ -29,10 +29,13 @@ pub fn not_opened(name: &str, file: &Path, error: &io::Error) -> String {
 pub fn not_read(name: &str, problem: ReadProblem) -> String {
     let reason = match problem {
         ReadProblem::Empty => "it is empty. Give a file with a header and rows".to_owned(),
-        ReadProblem::NotUtf8 { line } => format!(
-            "line {line} is not text in UTF-8, the only encoding this version reads. Save the \
-             file again as UTF-8, in Excel as 'CSV UTF-8'"
-        ),
+        ReadProblem::UnclearSeparator { first, second } => {
+            let (first, second) = (sign(first), sign(second));
+            format!(
+                "both {first} and {second} could stand between its values. Say which one it is, \
+                 for example --separator {first}"
+            )
+        }
         ReadProblem::UnclosedQuote { line } => format!(
             "the quotation mark opened in line {line} is never closed, so the rest of the file \
              would be one value. Close it, or write a mark that belongs to the value twice"
@@ -45,11 +48,20 @@ pub fn not_read(name: &str, problem: ReadProblem) -> String {
                 Kind::Packed => "a packed file, like XLSX and ODS",
                 Kind::OldExcel => "an old Office file, like XLS",
                 Kind::Pdf => "a PDF",
+                Kind::Markup => "a web page or XML, whatever its name says",
+                Kind::NotText => "not a text, or it is badly damaged",
             };
             format!("it is {kind}. This version reads only CSV, so save the table as CSV first")
         }
     };
     format!("error: cannot read '{name}': {reason}.")
+}
+
+pub fn changed(name: &str) -> String {
+    format!(
+        "error: cannot read '{name}': it changed while it was being read. Run the comparison again \
+         when no other program writes to it."
+    )
 }
 
 pub fn not_written(error: &io::Error) -> String {

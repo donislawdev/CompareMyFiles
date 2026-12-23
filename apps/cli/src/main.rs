@@ -4,6 +4,7 @@ mod args;
 mod closest;
 mod compare;
 mod exit;
+mod load;
 mod say;
 
 use std::io::{ErrorKind, Write};
@@ -28,7 +29,11 @@ fn run() -> u8 {
             answer(&text, exit::SAME)
         }
         Ok(Request::License) => answer(include_str!("../../../LICENSE"), exit::SAME),
-        Ok(Request::Compare { files, spec }) => match compare::compare(&files, &spec) {
+        Ok(Request::Compare {
+            files,
+            inputs,
+            spec,
+        }) => match compare::compare(&files, inputs, &spec) {
             Ok(done) => answer(&done.text, done.code),
             Err(failure) => {
                 complain(&failure.text);

@@ -1,10 +1,13 @@
 //! What the person asked for, read from the arguments and nothing else.
 
+mod input;
+
 use std::ffi::OsString;
 
-use compare_engine::CompareSpec;
+use compare_engine::{CompareSpec, InputSpec};
 
 use crate::closest::closest;
+pub use input::SIGNS;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
@@ -13,6 +16,7 @@ pub enum Request {
     License,
     Compare {
         files: [OsString; 2],
+        inputs: [InputSpec; 2],
         spec: CompareSpec,
     },
 }
@@ -24,10 +28,14 @@ pub enum Mistake {
         given: String,
         meant: Option<&'static str>,
     },
-    /// `--key` without a name after it.
+    /// An option without what belongs after it.
     NoValue { option: &'static str },
-    /// A name that is not valid text, so no column can have it.
+    /// A value that is not valid text, so no column can have such a name.
     NotText { option: &'static str, given: String },
+    /// A separator or an encoding that does not exist.
+    WrongValue { option: &'static str, given: String },
+    /// Two answers about the same file.
+    Twice { option: &'static str },
     /// `--version` or `--license` next to files or their settings.
     NotAlone { option: &'static str },
     /// A word kept for a command of a later version.
@@ -37,10 +45,13 @@ pub enum Mistake {
 }
 
 const KEY: &str = "--key";
+pub const SEPARATOR: &str = "--separator";
+pub const ENCODING: &str = "--encoding";
 const VERSION: &str = "--version";
 const LICENSE: &str = "--license";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 4] = [KEY, "--help", VERSION, LICENSE];
+pub const OPTIONS: [&str; 6] = [KEY, SEPARATOR, ENCODING, "--help", VERSION, LICENSE];
+const WITH_VALUE: [&str; 3] = [KEY, SEPARATOR, ENCODING];
 /// Words that will be commands. They are taken from the first version on, so that a script
 /// comparing a file with such a name does not change its meaning later.
 const RESERVED: [&str; 3] = ["add-columns", "check", "chars"];
@@ -51,6 +62,7 @@ struct Seen {
     alone: Option<&'static str>,
     files: Vec<OsString>,
     key: Vec<String>,
+    inputs: [InputSpec; 2],
     mistakes: Vec<Mistake>,
 }
 
@@ -61,7 +73,8 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         return Ok(Request::Help);
     }
     let seen = Seen::from(args);
-    let nothing_else = seen.files.is_empty() && seen.key.is_empty();
+    let nothing_else =
+        seen.files.is_empty() && seen.key.is_empty() && seen.inputs == [InputSpec::default(); 2];
     let mut mistakes = seen.mistakes;
     if seen.help && mistakes.is_empty() {
         return Ok(Request::Help);
@@ -88,7 +101,12 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
     match <[OsString; 2]>::try_from(seen.files) {
         Ok(files) if mistakes.is_empty() => {
             let spec = CompareSpec { key: seen.key };
-            Ok(Request::Compare { files, spec })
+            let inputs = seen.inputs;
+            Ok(Request::Compare {
+                files,
+                inputs,
+                spec,
+            })
         }
         Err(files) if !unknown => {
             mistakes.push(Mistake::Files { given: files.len() });
@@ -104,42 +122,54 @@ impl Seen {
         let mut args = args.into_iter().peekable();
         while let Some(arg) = args.next() {
             let text = arg.to_string_lossy();
+            let (name, joined) = match text.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (&*text, None),
+            };
+            if let Some(option) = WITH_VALUE.into_iter().find(|option| *option == name) {
+                let is_option = |a: &OsString| a.to_str().is_some_and(|a| OPTIONS.contains(&a));
+                match joined {
+                    // Lossy text and valid text differ only when the argument is not valid.
+                    Some(value) if arg.to_str().is_some() => {
+                        seen.value(option, Ok(value.to_owned()));
+                    }
+                    Some(_) => seen.value(option, Err(arg)),
+                    None => match args.next_if(|a| !is_option(a)) {
+                        Some(value) => seen.value(option, value.into_string()),
+                        None => seen.mistakes.push(Mistake::NoValue { option }),
+                    },
+                }
+                continue;
+            }
             match &*text {
                 "--help" | "-h" => seen.help = true,
                 VERSION | "-V" => seen.alone = Some(VERSION),
                 LICENSE => seen.alone = Some(LICENSE),
                 // What follows is a file, also when its name starts with a hyphen.
                 "--" => seen.files.extend(args.by_ref()),
-                KEY => {
-                    let is_option = |a: &OsString| a.to_str().is_some_and(|a| OPTIONS.contains(&a));
-                    match args.next_if(|a| !is_option(a)) {
-                        Some(name) => seen.key(name.into_string()),
-                        None => seen.mistakes.push(Mistake::NoValue { option: KEY }),
-                    }
-                }
-                other => match other.strip_prefix("--key=") {
-                    // Lossy text and valid text differ only when the argument is not valid.
-                    Some(name) if arg.to_str().is_some() => seen.key(Ok(name.to_owned())),
-                    Some(_) => seen.key(Err(arg)),
-                    None if other.starts_with('-') => seen.mistakes.push(Mistake::Unknown {
-                        given: other.to_owned(),
-                        meant: closest(other.split('=').next().unwrap_or(other), OPTIONS),
-                    }),
-                    None => seen.file(arg),
-                },
+                other if other.starts_with('-') => seen.mistakes.push(Mistake::Unknown {
+                    given: other.to_owned(),
+                    meant: closest(name, OPTIONS),
+                }),
+                _ => seen.file(arg),
             }
         }
         seen
     }
 
-    fn key(&mut self, name: Result<String, OsString>) {
-        match name {
-            Ok(name) => self.key.push(name),
-            Err(given) => self.mistakes.push(Mistake::NotText {
-                option: KEY,
+    fn value(&mut self, option: &'static str, value: Result<String, OsString>) {
+        let answer = match value {
+            Ok(name) if option == KEY => {
+                self.key.push(name);
+                Ok(())
+            }
+            Ok(value) => input::set(&mut self.inputs, option, &value),
+            Err(given) => Err(Mistake::NotText {
+                option,
                 given: given.to_string_lossy().into_owned(),
             }),
-        }
+        };
+        self.mistakes.extend(answer.err());
     }
 
     fn file(&mut self, name: OsString) {
@@ -165,6 +195,7 @@ mod tests {
         let key = key.iter().map(ToString::to_string).collect();
         Ok(Request::Compare {
             files: files.map(OsString::from),
+            inputs: [InputSpec::default(); 2],
             spec: CompareSpec { key },
         })
     }
@@ -196,6 +227,43 @@ mod tests {
         assert_eq!(
             ask(&["./check", "check"]),
             compare(["./check", "check"], &[])
+        );
+    }
+
+    #[test]
+    fn how_the_files_are_written() {
+        let args = ["a", "--separator", ";", "b", "--encoding=second=latin2"];
+        let Ok(Request::Compare { inputs, .. }) = ask(&args) else {
+            panic!("{:?}", ask(&args));
+        };
+        assert_eq!(inputs.map(|input| input.separator), [Some(b';'); 2]);
+        assert_eq!(
+            inputs.map(|input| input.encoding.map(|encoding| encoding.name())),
+            [None, Some("ISO-8859-2")]
+        );
+        let wrong = |option, given: &str| Mistake::WrongValue {
+            option,
+            given: given.into(),
+        };
+        assert_eq!(
+            ask(&[
+                "--separator=no",
+                "--encoding",
+                "klingon",
+                "a",
+                "b",
+                "--separator"
+            ]),
+            Err(vec![
+                wrong(SEPARATOR, "no"),
+                wrong(ENCODING, "klingon"),
+                Mistake::NoValue { option: SEPARATOR },
+            ])
+        );
+        let option = VERSION;
+        assert_eq!(
+            ask(&["--separator=tab", VERSION]),
+            Err(vec![Mistake::NotAlone { option }])
         );
     }
 
@@ -248,7 +316,7 @@ mod tests {
         )) {
             match read(args.iter().map(OsString::from).collect()) {
                 // Nothing the person wrote may get lost.
-                Ok(Request::Compare { files, spec }) => {
+                Ok(Request::Compare { files, spec, .. }) => {
                     let split = args.iter().filter(|a| *a == "--key").count();
                     let ends = args.iter().position(|a| a == "--");
                     let after = ends.map_or(0, |at| args[at..].iter().filter(|a| *a == "--key").count());

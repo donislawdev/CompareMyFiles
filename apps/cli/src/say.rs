@@ -4,26 +4,32 @@
 mod problems;
 mod result;
 
-pub use problems::{not_opened, not_read, not_written, unbalanced, wrong_settings};
+pub use problems::{changed, not_opened, not_read, not_written, unbalanced, wrong_settings};
 pub use result::result;
 
-use crate::args::Mistake;
+use crate::args::{Mistake, SEPARATOR, SIGNS};
 
 pub const HELP: &str = "\
 Compare two CSV files and see how many rows differ.
 
-This is an early development version. It reads CSV files with commas between the values,
-saved as UTF-8, and compares the values exactly as they are written.
+This is an early development version. It reads CSV and other text files with a separator
+between the values, and compares the values exactly as they are written.
 
 Usage: compare-my-files FIRST SECOND --key COLUMN
 
 Options:
-      --key COLUMN  The column that says which rows belong together, such as an ID.
-                    Give it more than once when only several columns together do
-  -h, --help        Show this help
-  -V, --version     Show the version
-      --license     Show the license
+      --key COLUMN      The column that says which rows belong together, such as an ID.
+                        Give it more than once when only several columns together do
+      --separator SIGN  What stands between the values: comma, semicolon, tab, pipe, space
+                        or another sign. Without this option the program finds it out
+      --encoding NAME   How the letters are saved, such as utf-8, windows-1250 or utf-16le.
+                        Without this option the program finds it out, and the result says
+                        when it had to guess
+  -h, --help            Show this help
+  -V, --version         Show the version
+      --license         Show the license
 
+A separator or an encoding for only one of the files: --encoding second=windows-1250
 A file whose name starts with a hyphen goes after two hyphens: --key ID -- -a.csv b.csv
 
 Exit codes:
@@ -66,6 +72,15 @@ fn rows(number: u64) -> String {
     count(number, "row", "rows")
 }
 
+/// The separator as a person calls it, in the word that `--separator` takes.
+fn sign(separator: u8) -> String {
+    let named = SIGNS.iter().find(|(_, sign)| *sign == separator);
+    named.map_or_else(
+        || format!("'{}'", char::from(separator)),
+        |(name, _)| (*name).to_owned(),
+    )
+}
+
 fn list<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
     let hidden = names.len().saturating_sub(LISTED);
     let shown: Vec<String> = names
@@ -90,7 +105,31 @@ pub fn mistake(mistake: &Mistake) -> String {
             };
             format!("error: unknown argument '{}'.{hint}", visible(given))
         }
-        Mistake::NoValue { option } => format!("error: '{option}' needs a value after it."),
+        Mistake::NoValue { option } => {
+            // A terminal takes ; and | for itself, and then they never get here.
+            let hint = if *option == SEPARATOR {
+                " Write the sign as a word, such as semicolon, or in quotation marks."
+            } else {
+                ""
+            };
+            format!("error: '{option}' needs a value after it.{hint}")
+        }
+        Mistake::WrongValue { option, given } => {
+            let allowed = if *option == SEPARATOR {
+                "Give comma, semicolon, tab, pipe, space or one sign that is not a letter, a \
+                 digit or a quotation mark"
+            } else {
+                "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2"
+            };
+            format!(
+                "error: '{}' is not a value for '{option}'. {allowed}.",
+                visible(given)
+            )
+        }
+        Mistake::Twice { option } => format!(
+            "error: '{option}' was given twice for the same file. For different files, write \
+             {option} first=... {option} second=..."
+        ),
         Mistake::NotText { option, given } => {
             format!(
                 "error: the value of '{option}' is not valid text: '{}'.",

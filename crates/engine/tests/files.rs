@@ -1,0 +1,157 @@
+//! Files as other programs save them, and files that are damaged. Every one in the folder is
+//! here with what has to come out of it.
+
+use std::fs;
+use std::path::PathBuf;
+
+use compare_engine::{File, InputSpec, Kind, Lines, Note, Read, ReadProblem, Reading};
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/files/csv")
+}
+
+fn read(name: &str) -> Result<File, ReadProblem> {
+    let bytes = fs::read(folder().join(name)).expect("the file is there");
+    let mut reading = Reading::new(InputSpec::default());
+    loop {
+        reading.take(&bytes)?;
+        match reading.end()? {
+            Read::Again(next) => reading = next,
+            Read::Done(file) => return Ok(file),
+        }
+    }
+}
+
+fn values(file: &File) -> Vec<Vec<String>> {
+    let table = &file.table;
+    let columns = 0..table.names().len();
+    let row = |row| {
+        columns
+            .clone()
+            .map(|c| table.cell(c, row).replace('\r', ""))
+            .collect()
+    };
+    std::iter::once(table.names().to_vec())
+        .chain((0..table.rows()).map(row))
+        .collect()
+}
+
+/// The file, its encoding, its separator and whether the encoding was guessed.
+type Saved = (&'static str, &'static str, char, bool);
+/// One table, saved in these ways.
+const SAVED: [Saved; 13] = [
+    ("plain.csv", "UTF-8", ',', false),
+    ("excel-utf-8.csv", "UTF-8", ';', false),
+    ("excel-polish.csv", "windows-1250", ';', true),
+    ("excel-unicode-text.txt", "UTF-16LE", '\t', false),
+    ("utf-16-be.csv", "UTF-16BE", ',', false),
+    ("utf-16-no-mark.csv", "UTF-16LE", ';', false),
+    ("iso-8859-2.csv", "ISO-8859-2", ';', true),
+    ("tabs.tsv", "UTF-8", '\t', false),
+    ("pipes.csv", "UTF-8", '|', false),
+    ("sep-line.csv", "windows-1250", ';', true),
+    ("old-mac.csv", "UTF-8", ',', false),
+    ("all-quoted.csv", "UTF-8", ',', false),
+    ("no-last-line-end.csv", "UTF-8", ',', false),
+];
+
+#[test]
+fn one_table_is_the_same_however_it_was_saved() {
+    let plain = values(&read("plain.csv").expect("a table"));
+    assert_eq!((plain.len(), plain[0].len()), (13, 4));
+    for (name, encoding, separator, guessed) in SAVED {
+        let file = read(name).expect(name);
+        let layout = file.layout;
+        assert_eq!(layout.encoding.name(), encoding, "{name}");
+        assert_eq!(layout.separator.map(char::from), Some(separator), "{name}");
+        assert_eq!(layout.guessed, guessed, "{name}");
+        assert_eq!(values(&file), plain, "{name}");
+        assert_eq!(file.notes, [], "{name}");
+    }
+}
+
+fn lines(first: &[u32]) -> Lines {
+    let mut lines = Lines::default();
+    first.iter().for_each(|&line| lines.add(line));
+    lines
+}
+
+/// A file that is read, with the last value of its first column and the notes.
+type Odd = (&'static str, &'static str, Vec<Note>);
+
+fn odd() -> [Odd; 6] {
+    let unreadable = |line| vec![Note::UnreadableCharacters(lines(&[line]))];
+    [
+        ("one-column.csv", "Nowak", vec![]),
+        (
+            "lost-quote.csv",
+            "2",
+            vec![Note::TextAfterQuote(lines(&[2]))],
+        ),
+        ("cut-letter.csv", "3", unreadable(4)),
+        ("two-encodings.csv", "4", unreadable(4)),
+        ("cut-utf-16.csv", "2", unreadable(3)),
+        (
+            "uneven-rows.csv",
+            "3",
+            vec![
+                Note::EmptyRows(lines(&[4])),
+                Note::UnevenRows {
+                    shorter: 1,
+                    longer: 1,
+                    lines: lines(&[2, 3]),
+                },
+                Note::NamelessColumns {
+                    count: 1,
+                    first: "D".into(),
+                },
+            ],
+        ),
+    ]
+}
+
+/// A file that cannot be read, and why.
+const REFUSED: [(&str, ReadProblem); 8] = [
+    ("empty.csv", ReadProblem::Empty),
+    ("only-mark.csv", ReadProblem::Empty),
+    ("only-blank-lines.csv", ReadProblem::Empty),
+    (
+        "unclear-separator.csv",
+        ReadProblem::UnclearSeparator {
+            first: b',',
+            second: b';',
+        },
+    ),
+    ("unclosed-quote.csv", ReadProblem::UnclosedQuote { line: 3 }),
+    ("zeros.csv", ReadProblem::Unsupported(Kind::NotText)),
+    ("web-page.xls", ReadProblem::Unsupported(Kind::Markup)),
+    ("xml-table.xls", ReadProblem::Unsupported(Kind::Markup)),
+];
+
+#[test]
+fn odd_files_are_read_with_notes_or_refused_with_a_reason() {
+    for (name, last, notes) in odd() {
+        let file = read(name).expect(name);
+        let rows = file.table.rows();
+        assert_eq!(file.table.cell(0, rows - 1), last, "{name}");
+        assert_eq!(file.notes, notes, "{name}");
+    }
+    for (name, problem) in REFUSED {
+        assert_eq!(read(name).err(), Some(problem), "{name}");
+    }
+}
+
+#[test]
+fn every_file_of_the_folder_is_tested() {
+    let mut there: Vec<String> = fs::read_dir(folder())
+        .expect("the folder")
+        .map(|entry| entry.expect("a file").file_name())
+        .map(|name| name.into_string().expect("a plain name"))
+        .collect();
+    there.sort_unstable();
+    let mut tested: Vec<&str> = SAVED.iter().map(|(name, ..)| *name).collect();
+    tested.extend(odd().iter().map(|(name, ..)| *name));
+    tested.extend(REFUSED.iter().map(|(name, _)| *name));
+    tested.sort_unstable();
+    assert_eq!(there, tested);
+}

@@ -19,7 +19,7 @@ pub use differences::{Comparer, Differences};
 pub use ledger::{Count, Ledger, Unbalanced};
 pub use matching::{Matcher, Matches};
 pub use plan::{ColumnPair, CompareSpec, Plan, Sides, make_plan};
-pub use problem::{Kind, Note, PlanProblem, ReadProblem, Side};
+pub use problem::{Kind, Lines, Note, PlanProblem, ReadProblem, Side};
 pub use table::Table;
 
 /// Long work is done in steps, so that the one who asked can show progress or stop.

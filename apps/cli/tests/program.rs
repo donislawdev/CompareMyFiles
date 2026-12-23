@@ -1,6 +1,8 @@
 //! The built program, run the way a person or a script runs it.
 
 use std::fs;
+#[cfg(unix)]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -108,7 +110,7 @@ Rows matched by: 'Id'. Columns compared: 2.
 Columns only in the first file: 'Old'
 
 Notes
-  a.csv: 1 empty row was skipped.
+  a.csv: 1 empty row was skipped, in line 5.
   a.csv: 1 row has no value in the key, so nothing in the other file belongs to it.
   b.csv: 1 key is in more than one row. Identical rows were paired first, the rest in the order \
 of the file.
@@ -203,7 +205,7 @@ fn files_that_cannot_be_read_are_both_named() {
         &[
             ("empty.csv", b""),
             ("quote.csv", b"Id,V\n1,\"open\n"),
-            ("old.csv", b"Id,V\n1,z\xB3oty\n"),
+            ("unclear.csv", b"Price, net;Id\n1,50;3\n"),
             ("book.xlsx", b"PK\x03\x04"),
         ],
     );
@@ -222,9 +224,9 @@ fn files_that_cannot_be_read_are_both_named() {
             ["'empty.csv': it is empty", "opened in line 2"],
         ),
         (
-            "old.csv",
+            "unclear.csv",
             "book.xlsx",
-            ["line 2 is not text in UTF-8", "a packed file"],
+            ["both comma and semicolon", "a packed file"],
         ),
     ] {
         let said = refused(&folder, 3, &[first, second, "--key", "Id"]);
@@ -233,4 +235,68 @@ fn files_that_cannot_be_read_are_both_named() {
             "{parts:?} in: {said}"
         );
     }
+    // Here only an option is missing.
+    let twice = ["unclear.csv", "unclear.csv", "--key", "Id"];
+    assert!(refused(&folder, 2, &twice).contains("--separator comma"));
+}
+
+#[test]
+fn files_from_different_programs_are_compared() {
+    let folder = folder(
+        "programs",
+        &[
+            (
+                "new.csv",
+                "Id,Name,Price\n1,\u{142}\u{F3}d\u{17C},\"1,50\"\n2,m\u{105}ka,3\n".as_bytes(),
+            ),
+            (
+                "old.csv",
+                b"sep=;\r\nId;Name;Price\r\n1;\xB3\xF3d\xBF;1,50\r\n2;m\xB9ka;4\r\n",
+            ),
+        ],
+    );
+    let args = [
+        "new.csv",
+        "old.csv",
+        "--key",
+        "Id",
+        "--encoding",
+        "second=windows-1250",
+    ];
+    let said = run_in(&folder, &args);
+    assert_eq!((said.code, said.err.as_str()), (1, ""), "{}", said.out);
+    for part in [
+        "1 changed   1 the same",
+        "old.csv: read as windows-1250, values separated by semicolon.",
+    ] {
+        assert!(
+            said.out.contains(part),
+            "{part} is missing in: {}",
+            said.out
+        );
+    }
+    assert!(!said.out.contains("new.csv: read as"), "{}", said.out);
+    let guessed = run_in(&folder, &args[..4]);
+    assert!(guessed.out.contains("this is a guess"), "{}", guessed.out);
+}
+
+/// What comes through a pipe comes once and has no size, and the program looks at a file twice.
+#[cfg(unix)]
+#[test]
+fn a_file_from_another_program_is_read() {
+    let folder = folder("pipe", &[("a.csv", b"Id;V\n1;x\n2;y\n")]);
+    let mut program = Command::new(env!("CARGO_BIN_EXE_compare-my-files"))
+        .args(["a.csv", "/dev/stdin", "--key", "Id"])
+        .current_dir(&folder)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("it starts");
+    let mut pipe = program.stdin.take().expect("a pipe");
+    pipe.write_all(b"Id,V\n2,y\n1,z\n").expect("written");
+    drop(pipe);
+    let output = program.wait_with_output().expect("it ends");
+    let text = String::from_utf8(output.stdout).expect("UTF-8");
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("1 changed   1 the same"), "{text}");
 }

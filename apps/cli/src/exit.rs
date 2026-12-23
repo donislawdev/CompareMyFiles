@@ -10,3 +10,9 @@ pub const NOT_READ: u8 = 3;
 pub const NOT_WRITTEN: u8 = 4;
 /// The program itself went wrong.
 pub const OUR_MISTAKE: u8 = 5;
+
+/// Why there is no result: what to tell and the exit code that goes with it.
+pub struct Failure {
+    pub code: u8,
+    pub text: String,
+}

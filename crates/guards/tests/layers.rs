@@ -26,7 +26,7 @@ const PLACES: [Place; 9] = [
     Place {
         name: "compare-formats",
         may_use: &["compare-core"],
-        libraries: &["memchr"],
+        libraries: &["chardetng", "encoding_rs", "memchr"],
     },
     Place {
         name: "compare-report",

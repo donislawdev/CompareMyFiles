@@ -141,18 +141,20 @@ pub struct Word {
     /// The words of the path in front of it: `["std", "fs"]` for `write` in `std::fs::write`,
     /// also when it is written as `std::fs::{read, write}`.
     pub path: Vec<String>,
-    /// Followed by `as`, so from here on it has another name.
-    pub renamed: bool,
+    /// What stands after `as`, so from here on it has another name.
+    pub new_name: Option<String>,
+    /// Stands in a `use`.
+    pub imported: bool,
 }
 
 #[must_use]
 pub fn words(tokens: &TokenStream) -> Vec<Word> {
     let mut found = Vec::new();
-    collect(tokens, &[], &mut found);
+    collect(tokens, &[], false, &mut found);
     found
 }
 
-fn collect(tokens: &TokenStream, outer: &[String], found: &mut Vec<Word>) {
+fn collect(tokens: &TokenStream, outer: &[String], in_use: bool, found: &mut Vec<Word>) {
     let all: Vec<TokenTree> = tokens.clone().into_iter().collect();
     let sign = |at: Option<usize>| match all.get(at?) {
         Some(TokenTree::Punct(sign)) => Some(sign.as_char()),
@@ -160,6 +162,7 @@ fn collect(tokens: &TokenStream, outer: &[String], found: &mut Vec<Word>) {
     };
     let is_as = |at: Option<usize>| matches!(at.and_then(|at| all.get(at)), Some(TokenTree::Ident(word)) if word == "as");
     let mut path = outer.to_vec();
+    let mut imported = in_use;
     for (at, token) in all.iter().enumerate() {
         let before = sign(at.checked_sub(1));
         let after_path = before == Some(':') && sign(at.checked_sub(2)) == Some(':');
@@ -172,6 +175,7 @@ fn collect(tokens: &TokenStream, outer: &[String], found: &mut Vec<Word>) {
         }
         match token {
             TokenTree::Ident(word) => {
+                imported |= word == "use";
                 let next = all.get(at + 1);
                 let called = before == Some('.')
                     && (sign(Some(at + 1)) == Some(':')
@@ -180,7 +184,10 @@ fn collect(tokens: &TokenStream, outer: &[String], found: &mut Vec<Word>) {
                     text: word.to_string(),
                     reached: called || !path.is_empty(),
                     path: path.clone(),
-                    renamed: is_as(Some(at + 1)),
+                    new_name: is_as(Some(at + 1))
+                        .then(|| all.get(at + 2).map(ToString::to_string))
+                        .flatten(),
+                    imported,
                 });
                 path.push(word.to_string());
             }
@@ -189,14 +196,16 @@ fn collect(tokens: &TokenStream, outer: &[String], found: &mut Vec<Word>) {
                     text: "*".into(),
                     reached: true,
                     path: path.clone(),
-                    renamed: false,
+                    new_name: None,
+                    imported,
                 });
             }
+            TokenTree::Punct(end) if end.as_char() == ';' => imported = false,
             // `a::{b, c}` keeps the path, and any other bracket starts anew.
             TokenTree::Group(group) if after_path && group.delimiter() == Delimiter::Brace => {
-                collect(&group.stream(), &path, found);
+                collect(&group.stream(), &path, imported, found);
             }
-            TokenTree::Group(group) => collect(&group.stream(), &[], found),
+            TokenTree::Group(group) => collect(&group.stream(), &[], false, found),
             _ => {}
         }
     }
@@ -264,14 +273,16 @@ mod tests {
             .map(|w| w.text.as_str())
             .collect();
         assert_eq!(reached, ["len", "into"]);
-        let renamed = of("use a::b as c;");
+        let renamed: Vec<_> = of("use a::b as c;")
+            .into_iter()
+            .filter_map(|w| Some((w.text, w.new_name?)))
+            .collect();
+        assert_eq!(renamed, [("b".to_owned(), "c".to_owned())]);
+        let imported = of("use a::{b, c::{d}}; e(f); { use g::*; h }");
+        let imported = imported.iter().filter(|w| w.imported && w.text != "use");
         assert_eq!(
-            renamed
-                .iter()
-                .filter(|w| w.renamed)
-                .map(|w| &w.text)
-                .collect::<Vec<_>>(),
-            ["b"]
+            imported.map(|w| w.text.as_str()).collect::<String>(),
+            "abcdg*"
         );
     }
 }

@@ -1,20 +1,11 @@
 //! Loading two files, asking the engine and choosing the exit code.
 
 use std::ffi::OsString;
-use std::panic::resume_unwind;
-use std::thread;
 
-use compare_engine::{
-    CompareSpec, Comparison, File, Outcome, Plan, Progress, ReadProblem, Reading, Step, Unbalanced,
-};
+use compare_engine::{CompareSpec, Comparison, InputSpec, Outcome, Plan, Progress, Unbalanced};
 
-use crate::{exit, say};
-
-/// Why there is no result: what to tell and the exit code that goes with it.
-pub struct Failure {
-    pub code: u8,
-    pub text: String,
-}
+use crate::exit::Failure;
+use crate::{exit, load, say};
 
 pub struct Answer {
     pub text: String,
@@ -23,20 +14,17 @@ pub struct Answer {
 
 /// # Errors
 /// The reason why there is no result.
-pub fn compare(files: &[OsString; 2], spec: &CompareSpec) -> Result<Answer, Failure> {
+pub fn compare(
+    files: &[OsString; 2],
+    inputs: [InputSpec; 2],
+    spec: &CompareSpec,
+) -> Result<Answer, Failure> {
     let names = files
         .each_ref()
         .map(|file| say::visible(&file.to_string_lossy()));
-    let [first, second] = files;
-    let bytes = for_both([(first, &names[0]), (second, &names[1])], |(file, name)| {
-        std::fs::read(file).map_err(|e| say::not_opened(name, file.as_ref(), &e))
-    })?;
-    let identical = bytes[0] == bytes[1];
-    let [first, second] = bytes;
-    let [first, second] = for_both(
-        [(first, &names[0]), (second, &names[1])],
-        |(bytes, name)| read(bytes).map_err(|problem| say::not_read(name, problem)),
-    )?;
+    let loaded = load::both(files, &names, inputs)?;
+    let identical = loaded.identical;
+    let [first, second] = loaded.files;
     let comparison = Comparison {
         first,
         second,
@@ -58,43 +46,6 @@ pub fn compare(files: &[OsString; 2], spec: &CompareSpec) -> Result<Answer, Fail
     let one_file = identical && lead_to_one_file(files);
     let text = say::result(&names, &comparison, &outcome, one_file);
     Ok(Answer { text, code })
-}
-
-/// Does the same with both files at once. When both fail, both reasons are told.
-fn for_both<T: Send, R: Send>(
-    items: [T; 2],
-    work: impl Fn(T) -> Result<R, String> + Sync,
-) -> Result<[R; 2], Failure> {
-    let [first, second] = items;
-    let (first, second) = thread::scope(|scope| {
-        let second = scope.spawn(|| work(second));
-        let first = work(first);
-        (
-            first,
-            second.join().unwrap_or_else(|panic| resume_unwind(panic)),
-        )
-    });
-    match (first, second) {
-        (Ok(first), Ok(second)) => Ok([first, second]),
-        (first, second) => {
-            let problems = [first.err(), second.err()];
-            let text = problems
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("\n");
-            Err(Failure {
-                code: exit::NOT_READ,
-                text,
-            })
-        }
-    }
-}
-
-fn read(bytes: Vec<u8>) -> Result<File, ReadProblem> {
-    let mut reading = Reading::new(bytes)?;
-    while reading.step()? == Step::More {}
-    reading.finish()
 }
 
 fn finish(comparison: &Comparison, plan: Plan) -> Result<Outcome, Unbalanced> {

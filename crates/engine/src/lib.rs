@@ -5,24 +5,36 @@
 //! returns codes and numbers, never sentences.
 
 pub use compare_core::{
-    CompareSpec, Count, Kind, Ledger, Matches, Note, Plan, PlanProblem, ReadProblem, Side, Step,
-    Table, Unbalanced,
+    CompareSpec, Count, Kind, Ledger, Lines, Matches, Note, Plan, PlanProblem, ReadProblem, Side,
+    Step, Table, Unbalanced,
 };
 use compare_core::{Comparer, Differences, Matcher, Sides, make_plan};
-use compare_formats::Reader;
+pub use compare_formats::{Encoding, InputSpec, Layout, can_separate};
+use compare_formats::{Reader, Survey};
 
 /// The version of the program, the same in the window, on the page and in the console.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// One step is a few hundredths of a second, so a window answers in between.
-const BYTES_IN_STEP: usize = 4 << 20;
 const ROWS_IN_STEP: usize = 100_000;
 const CELLS_IN_STEP: usize = 1_000_000;
 
 /// One file being read. It does not know that there is another one.
-pub struct Reading {
-    bytes: Vec<u8>,
-    reader: Reader,
+///
+/// The one who has the bytes gives them in pieces, from the start of the file to its end, and
+/// then says so. The first time the answer is to begin again, because a file is looked at
+/// before it is read.
+pub struct Reading(Pass);
+
+enum Pass {
+    Survey(Survey),
+    Read(Box<Reader>, Layout),
+}
+
+pub enum Read {
+    /// The same bytes are needed once more, from the start.
+    Again(Reading),
+    Done(File),
 }
 
 /// A file that was read.
@@ -30,28 +42,47 @@ pub struct Reading {
 pub struct File {
     pub table: Table,
     pub notes: Vec<Note>,
+    pub layout: Layout,
 }
 
 impl Reading {
-    /// # Errors
-    /// The reason why the file cannot be read.
-    pub fn new(bytes: Vec<u8>) -> Result<Self, ReadProblem> {
-        let reader = Reader::new(&bytes)?;
-        Ok(Self { bytes, reader })
+    #[must_use]
+    pub fn new(spec: InputSpec) -> Self {
+        Self(Pass::Survey(Survey::new(spec)))
     }
 
+    /// Takes the next piece, cut anywhere. `Done` means that the rest up to the end of the file
+    /// is not needed this time.
+    ///
     /// # Errors
     /// The reason why the file cannot be read.
-    pub fn step(&mut self) -> Result<Step, ReadProblem> {
-        self.reader.step(&self.bytes, BYTES_IN_STEP)
+    pub fn take(&mut self, piece: &[u8]) -> Result<Step, ReadProblem> {
+        match &mut self.0 {
+            Pass::Survey(survey) => survey.take(piece),
+            Pass::Read(reader, _) => reader.take(piece).map(|()| Step::More),
+        }
     }
 
+    /// Says that the file has ended.
+    ///
     /// # Errors
     /// The reason why the file cannot be read.
-    pub fn finish(self) -> Result<File, ReadProblem> {
-        drop(self.bytes);
-        let (table, notes) = self.reader.finish()?;
-        Ok(File { table, notes })
+    pub fn end(self) -> Result<Read, ReadProblem> {
+        match self.0 {
+            Pass::Survey(survey) => {
+                let layout = survey.finish()?;
+                let reader = Box::new(Reader::new(layout));
+                Ok(Read::Again(Self(Pass::Read(reader, layout))))
+            }
+            Pass::Read(reader, layout) => {
+                let (table, notes) = reader.finish()?;
+                Ok(Read::Done(File {
+                    table,
+                    notes,
+                    layout,
+                }))
+            }
+        }
     }
 }
 

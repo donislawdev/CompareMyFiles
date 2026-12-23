@@ -163,10 +163,7 @@ fn nothing_is_left_for_later_in_a_comment() {
 // Code nobody uses
 
 /// Public code that only the tests use, each with the reason why it stays.
-const KEPT: [(&str, &str); 1] = [(
-    "line",
-    "the list of differences will name the line of a row, and the reader is already tested on it",
-)];
+const KEPT: [(&str, &str); 0] = [];
 
 /// The compiler names private code that nobody uses and says nothing about public code. Here
 /// life starts at what is called from outside and spreads to what that uses. Two functions that

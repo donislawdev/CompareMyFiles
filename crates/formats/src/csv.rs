@@ -1,134 +1,272 @@
-//! Values split by commas, as Excel and most programs write them.
+//! Rows of values with a separator between them, as Excel and most programs write them.
 //!
 //! A reader of our own, because no row may disappear without a word and a quotation mark
 //! that is never closed has to be named with its line. The `csv` crate drops empty rows and
 //! reads such a mark to the end of the file, both silently. In the tests it is the second
 //! opinion about everything else.
 
-use compare_core::{CellsBuilder, Note, ReadProblem, Step, Table};
-use memchr::{memchr, memchr2_iter, memchr3};
+use compare_core::{CellsBuilder, Lines, Note, ReadProblem, Table};
+use memchr::{memchr, memchr2, memchr2_iter, memchr3};
 
-const SEPARATOR: u8 = b',';
 const QUOTE: u8 = b'"';
-const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
+/// Takes the text in pieces, cut anywhere between two letters.
 pub struct CsvReader {
-    cells: CellsBuilder,
-    at: usize,
+    separator: u8,
+    place: Place,
+    /// The last piece ended with `\r`. When the next one starts with `\n`, they are one end.
+    after_return: bool,
+    /// The line this place is in, counted from 1.
     line: u32,
+    row: Row,
+    cells: CellsBuilder,
     /// The number of cells in the header.
-    width: Option<usize>,
+    width: usize,
+    uneven: Uneven,
+    after_quote: Lines,
+}
+
+/// Where the last piece ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// In a line that is not data.
+    Skipped,
+    /// Before a cell.
+    Start,
+    /// In a cell, or in the rest of a quoted one.
+    Plain,
+    /// After a quotation mark opened in this line.
+    Quoted { opened: u32 },
+    /// After the next mark, which closes the quotation unless one more follows.
+    Closing { opened: u32 },
+}
+
+#[derive(Default)]
+struct Row {
+    line: u32,
+    cells: usize,
+}
+
+#[derive(Default)]
+struct Uneven {
     shorter: u64,
     longer: u64,
-    first_uneven: Option<u32>,
+    lines: Lines,
 }
 
 impl CsvReader {
-    pub fn new(bytes: &[u8]) -> Self {
+    pub fn new(separator: Option<u8>, skip_first_line: bool) -> Self {
         Self {
-            cells: CellsBuilder::default(),
-            at: if bytes.starts_with(BYTE_ORDER_MARK) {
-                BYTE_ORDER_MARK.len()
+            // Without a separator only the end of a line ends a value.
+            separator: separator.unwrap_or(b'\n'),
+            place: if skip_first_line {
+                Place::Skipped
             } else {
-                0
+                Place::Start
             },
+            after_return: false,
             line: 1,
-            width: None,
-            shorter: 0,
-            longer: 0,
-            first_uneven: None,
+            row: Row { line: 1, cells: 0 },
+            cells: CellsBuilder::default(),
+            width: 0,
+            uneven: Uneven::default(),
+            after_quote: Lines::default(),
         }
     }
 
-    pub fn step(&mut self, bytes: &[u8], amount: usize) -> Result<Step, ReadProblem> {
-        let stop = self.at.saturating_add(amount.max(1));
-        while self.at < bytes.len() {
-            if self.at >= stop {
-                return Ok(Step::More);
-            }
-            self.row(bytes)?;
-        }
-        Ok(Step::Done)
+    /// The start of a file read with this separator. The last row may have no line end.
+    pub fn sample(text: &str, separator: u8) -> Option<Self> {
+        let mut reader = Self::new(Some(separator), false);
+        let read = reader.take(text).and_then(|()| reader.take("\n"));
+        read.is_ok().then_some(reader)
     }
 
-    pub fn finish(self) -> Result<(Table, Vec<Note>), ReadProblem> {
-        let (shorter, longer) = (self.shorter, self.longer);
-        let uneven = self.first_uneven.map(|first| Note::UnevenRows {
-            shorter,
-            longer,
-            first,
-        });
-        let (table, notes) = Table::new(self.cells.finish()?)?;
-        let count = table.empty_rows();
-        let empty = (count > 0).then_some(Note::EmptyRows { count });
-        Ok((
-            table,
-            empty.into_iter().chain(uneven).chain(notes).collect(),
-        ))
+    pub const fn line(&self) -> u32 {
+        self.line
     }
 
-    fn row(&mut self, bytes: &[u8]) -> Result<(), ReadProblem> {
-        let line = self.line;
-        let mut cells = 0;
-        loop {
-            if bytes.get(self.at) == Some(&QUOTE) {
-                self.quoted(bytes)?;
-            }
-            // After a closed quotation there is normally nothing left. When there is, it
-            // belongs to the value, as in Excel.
-            let rest = &bytes[self.at..];
-            let end = memchr3(SEPARATOR, b'\n', b'\r', rest).unwrap_or(rest.len());
-            self.cells.text(&rest[..end])?;
-            self.cells.end_cell();
-            cells += 1;
-            self.at += end;
-            match &rest[end..] {
-                [SEPARATOR, ..] => self.at += 1,
-                [b'\r', b'\n', ..] => break self.at += 2,
-                [_, ..] => break self.at += 1,
-                [] => break,
+    /// The number of cells in the header, once it was read.
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+
+    /// Rows with a value, together with the header.
+    pub fn rows(&self) -> u64 {
+        self.cells.rows() as u64
+    }
+
+    pub const fn uneven_rows(&self) -> u64 {
+        self.uneven.shorter + self.uneven.longer
+    }
+
+    pub fn take(&mut self, text: &str) -> Result<(), ReadProblem> {
+        let bytes = text.as_bytes();
+        let Some(first) = bytes.first() else {
+            return Ok(());
+        };
+        let mut at = 0;
+        if std::mem::take(&mut self.after_return) && *first == b'\n' {
+            if matches!(self.place, Place::Quoted { .. }) {
+                // Both signs belong to the value, but they end one line and not two.
+                self.line -= 1;
+            } else {
+                at = 1;
             }
         }
-        self.line = self.line.saturating_add(1);
-        let used = self.cells.end_row(line);
-        if used > 0 {
-            self.check_width(line, cells, used);
+        while at < bytes.len() {
+            let is_quote = bytes[at] == QUOTE;
+            at = match self.place {
+                Place::Start if is_quote => {
+                    self.place = Place::Quoted { opened: self.line };
+                    at + 1
+                }
+                Place::Start | Place::Plain => self.plain(text, at)?,
+                Place::Quoted { opened } => self.quoted(text, at, opened)?,
+                Place::Closing { opened } if is_quote => {
+                    self.cells.text("\"")?;
+                    self.place = Place::Quoted { opened };
+                    at + 1
+                }
+                Place::Closing { .. } => {
+                    if ![self.separator, b'\n', b'\r'].contains(&bytes[at]) {
+                        self.after_quote.add(self.line);
+                    }
+                    self.place = Place::Plain;
+                    at
+                }
+                Place::Skipped => self.skip(bytes, at),
+            };
         }
         Ok(())
     }
 
-    /// Reads from an opening quotation mark to the closing one. Two marks inside are one.
-    fn quoted(&mut self, bytes: &[u8]) -> Result<(), ReadProblem> {
-        let opened = self.line;
-        loop {
-            self.at += 1;
-            let rest = &bytes[self.at..];
-            let length = memchr(QUOTE, rest).ok_or(ReadProblem::UnclosedQuote { line: opened })?;
-            let piece = &rest[..length];
-            self.cells.text(piece)?;
-            self.line = self.line.saturating_add(line_ends(piece));
-            self.at += length + 1;
-            if bytes.get(self.at) != Some(&QUOTE) {
-                return Ok(());
+    pub fn finish(mut self) -> Result<(Table, Vec<Note>), ReadProblem> {
+        match self.place {
+            Place::Quoted { opened } => return Err(ReadProblem::UnclosedQuote { line: opened }),
+            Place::Start if self.row.cells == 0 => {}
+            Place::Skipped => {}
+            _ => {
+                self.end_cell();
+                self.end_row();
             }
-            self.cells.text(&[QUOTE])?;
+        }
+        let (table, names) = Table::new(self.cells.finish())?;
+        let mut notes = Vec::new();
+        if !table.empty_rows().is_empty() {
+            notes.push(Note::EmptyRows(table.empty_rows().clone()));
+        }
+        if !self.after_quote.is_empty() {
+            notes.push(Note::TextAfterQuote(self.after_quote));
+        }
+        let Uneven {
+            shorter,
+            longer,
+            lines,
+        } = self.uneven;
+        if !lines.is_empty() {
+            notes.push(Note::UnevenRows {
+                shorter,
+                longer,
+                lines,
+            });
+        }
+        notes.extend(names);
+        Ok((table, notes))
+    }
+
+    /// Reads cells without quotation marks, which is what most of a file is.
+    fn plain(&mut self, text: &str, from: usize) -> Result<usize, ReadProblem> {
+        let bytes = text.as_bytes();
+        let mut at = from;
+        loop {
+            let Some(length) = memchr3(self.separator, b'\n', b'\r', &bytes[at..]) else {
+                self.cells.text(&text[at..])?;
+                self.place = Place::Plain;
+                return Ok(bytes.len());
+            };
+            let end = at + length;
+            self.cells.text(&text[at..end])?;
+            self.end_cell();
+            at = if matches!(bytes[end], b'\n' | b'\r') {
+                self.end_row();
+                self.after_line_end(bytes, end)
+            } else {
+                end + 1
+            };
+            if bytes.get(at).is_none_or(|&next| next == QUOTE) {
+                self.place = Place::Start;
+                return Ok(at);
+            }
         }
     }
 
-    /// Empty cells after the last column of the header hold nothing, so they do not count.
-    fn check_width(&mut self, line: u32, cells: usize, used: usize) {
-        let width = *self.width.get_or_insert(cells);
-        let (shorter, longer) = (cells < width, used > width);
-        self.shorter += u64::from(shorter);
-        self.longer += u64::from(longer);
+    /// Reads up to the next quotation mark. Two of them inside a quotation are one.
+    fn quoted(&mut self, text: &str, from: usize, opened: u32) -> Result<usize, ReadProblem> {
+        let rest = &text[from..];
+        let mark = memchr(QUOTE, rest.as_bytes());
+        let piece = &rest[..mark.unwrap_or(rest.len())];
+        self.cells.text(piece)?;
+        self.line = self.line.saturating_add(line_ends(piece.as_bytes()));
+        if mark.is_none() {
+            self.after_return = piece.ends_with('\r');
+            return Ok(text.len());
+        }
+        self.place = Place::Closing { opened };
+        Ok(from + piece.len() + 1)
+    }
+
+    fn skip(&mut self, bytes: &[u8], from: usize) -> usize {
+        let Some(length) = memchr2(b'\n', b'\r', &bytes[from..]) else {
+            return bytes.len();
+        };
+        self.line += 1;
+        self.row.line = self.line;
+        self.place = Place::Start;
+        self.after_line_end(bytes, from + length)
+    }
+
+    /// Windows ends a line with two signs, Linux and macOS with the second of them and very
+    /// old Macs with the first.
+    fn after_line_end(&mut self, bytes: &[u8], end: usize) -> usize {
+        match &bytes[end..] {
+            [b'\r', b'\n', ..] => end + 2,
+            [b'\r'] => {
+                self.after_return = true;
+                end + 1
+            }
+            _ => end + 1,
+        }
+    }
+
+    fn end_cell(&mut self) {
+        self.cells.end_cell();
+        self.row.cells += 1;
+    }
+
+    fn end_row(&mut self) {
+        self.line = self.line.saturating_add(1);
+        let next = Row {
+            line: self.line,
+            cells: 0,
+        };
+        let row = std::mem::replace(&mut self.row, next);
+        let used = self.cells.end_row(row.line);
+        if used == 0 {
+            return;
+        }
+        if self.width == 0 {
+            self.width = row.cells;
+        }
+        // Empty cells after the last column of the header hold nothing, so they do not count.
+        let (shorter, longer) = (row.cells < self.width, used > self.width);
         if shorter || longer {
-            self.first_uneven.get_or_insert(line);
+            self.uneven.shorter += u64::from(shorter);
+            self.uneven.longer += u64::from(longer);
+            self.uneven.lines.add(row.line);
         }
     }
 }
 
-/// Windows ends a line with two characters, Linux and macOS with the second of them and
-/// very old Macs with the first.
 fn line_ends(text: &[u8]) -> u32 {
     let ends = memchr2_iter(b'\n', b'\r', text)
         .filter(|&i| text[i] == b'\n' || text.get(i + 1) != Some(&b'\n'))
@@ -137,133 +275,4 @@ fn line_ends(text: &[u8]) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use proptest::prelude::*;
-
-    fn read(text: &[u8], amount: usize) -> Result<(Table, Vec<Note>), ReadProblem> {
-        let mut reader = CsvReader::new(text);
-        while reader.step(text, amount)? == Step::More {}
-        reader.finish()
-    }
-
-    /// The header and the rows, each with the line it starts in.
-    fn rows(table: &Table) -> Vec<(u32, Vec<String>)> {
-        let columns = 0..table.names().len();
-        let row = |r| {
-            (
-                table.line(r),
-                columns
-                    .clone()
-                    .map(|c| table.cell(c, r).to_owned())
-                    .collect(),
-            )
-        };
-        (0..table.rows()).map(row).collect()
-    }
-
-    fn row(line: u32, cells: &[&str]) -> (u32, Vec<String>) {
-        (line, cells.iter().map(ToString::to_string).collect())
-    }
-
-    #[test]
-    fn quotation_marks_line_ends_and_the_mark_at_the_start() {
-        let text = b"\xEF\xBB\xBFId,Note\r\n1,\"a, \"\"b\"\"\r\nc\"\n\n2,\"x\"y\r3,5\" pipe";
-        let (table, notes) = read(text, 1).expect("correct");
-        assert_eq!(table.names(), ["Id", "Note"]);
-        assert_eq!(
-            rows(&table),
-            [
-                row(2, &["1", "a, \"b\"\r\nc"]),
-                row(5, &["2", "xy"]),
-                row(6, &["3", "5\" pipe"])
-            ]
-        );
-        assert_eq!(notes, [Note::EmptyRows { count: 1 }]);
-    }
-
-    #[test]
-    fn rows_of_another_width_are_read_and_counted() {
-        let (table, notes) = read(b"a,b\n1\n1,2,,\n1,2,3\n,,\n", 99).expect("correct");
-        assert_eq!(rows(&table)[0], row(2, &["1", "", ""]));
-        assert_eq!(
-            notes,
-            [
-                Note::EmptyRows { count: 1 },
-                Note::UnevenRows {
-                    shorter: 1,
-                    longer: 1,
-                    first: 2
-                },
-                Note::NamelessColumns {
-                    count: 1,
-                    first: "C".into()
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_quotation_mark_never_closed_is_named_with_its_line() {
-        let problem = read(b"a,b\n1,\"two\nlines\"\n2,\"open\n3,4\n", 99).err();
-        assert_eq!(problem, Some(ReadProblem::UnclosedQuote { line: 4 }));
-    }
-
-    #[test]
-    fn a_file_without_a_value_is_empty() {
-        for text in [&b""[..], b"\n\r\n", b",,\n\"\"\n", b"\xEF\xBB\xBF"] {
-            assert_eq!(read(text, 99).err(), Some(ReadProblem::Empty), "{text:?}");
-        }
-    }
-
-    /// What the `csv` crate reads, without the rows that have no value.
-    fn second_opinion(text: &[u8]) -> Vec<Vec<String>> {
-        let mut reader = ::csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .from_reader(text);
-        reader
-            .records()
-            .map(|r| {
-                r.expect("text")
-                    .iter()
-                    .map(ToOwned::to_owned)
-                    .collect::<Vec<_>>()
-            })
-            .filter(|r| r.iter().any(|cell| !cell.is_empty()))
-            .collect()
-    }
-
-    fn without_empty_end(mut cells: Vec<String>) -> Vec<String> {
-        while cells.last().is_some_and(String::is_empty) {
-            cells.pop();
-        }
-        cells
-    }
-
-    proptest! {
-        #[test]
-        fn another_reader_sees_the_same_values(text in "[ab,\"\n\r\u{105}]{0,60}", amount in 1..70usize) {
-            // Without the first row, whose values became names of columns.
-            let expected = second_opinion(text.as_bytes()).into_iter().skip(1).map(without_empty_end);
-            match read(text.as_bytes(), amount) {
-                Ok((table, _)) => {
-                    let ours = rows(&table).into_iter().map(|(_, cells)| without_empty_end(cells));
-                    prop_assert_eq!(ours.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
-                }
-                Err(ReadProblem::Empty) => prop_assert_eq!(expected.count(), 0),
-                Err(problem) => prop_assert!(
-                    matches!(problem, ReadProblem::UnclosedQuote { .. }) && text.contains('"'),
-                    "{problem:?}"
-                ),
-            }
-        }
-
-        #[test]
-        fn any_bytes_are_answered(bytes in proptest::collection::vec(any::<u8>(), 0..200), amount in 1..99usize) {
-            let whole = read(&bytes, usize::MAX).map(|(table, notes)| (rows(&table), notes));
-            let pieces = read(&bytes, amount).map(|(table, notes)| (rows(&table), notes));
-            prop_assert_eq!(whole, pieces);
-        }
-    }
-}
+mod tests;
