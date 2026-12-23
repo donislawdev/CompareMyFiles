@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use super::around::Around;
 use super::currency::Currency;
 use super::has_digit;
 
@@ -37,57 +38,10 @@ pub struct Number {
 
 impl WrittenNumber {
     pub fn read(text: &str) -> Option<Self> {
-        let mut rest = text;
-        let mut negative = None;
-        if let Some(inside) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
-            // How accountants write a negative number.
-            (rest, negative) = (inside.trim(), Some(true));
-        }
-        let mut currency = None;
-        // The sign can stand on both sides of the currency: -$5 and $-5.
-        for _ in 0..2 {
-            if rest.starts_with(|c: char| c.is_ascii_digit()) {
-                break;
-            }
-            if negative.is_none()
-                && let Some((sign, after)) = sign_before(rest)
-            {
-                (rest, negative) = (after, Some(sign));
-            }
-            if currency.is_none()
-                && let Some((found, after)) = Currency::before(rest)
-            {
-                (rest, currency) = (after, Some(found));
-            }
-            if negative.is_none() && currency.is_none() {
-                break;
-            }
-        }
-        // A word with a digit in it ends here.
-        if !rest.starts_with(|c: char| matches!(c, '0'..='9' | '.' | ',')) {
-            return None;
-        }
-        let mut percent = false;
-        if !rest.ends_with(|c: char| c.is_ascii_digit()) {
-            if let Some(before) = rest.strip_suffix('%') {
-                (rest, percent) = (before.trim_end(), true);
-            } else if currency.is_none()
-                && let Some((found, before)) = Currency::after(rest)
-            {
-                (rest, currency) = (before, Some(found));
-            }
-            if negative.is_none()
-                && let Some(before) = rest.strip_suffix(['-', '\u{2212}'])
-            {
-                (rest, negative) = (before.trim_end(), Some(true));
-            }
-        }
-        if percent && currency.is_some() {
-            return None;
-        }
-        let (body, exponent) = split_exponent(rest)?;
+        let around = Around::read(text)?;
+        let (body, exponent) = split_exponent(around.body)?;
         let (digits, mut powers) = read_body(body, exponent.is_some())?;
-        let shift = exponent.unwrap_or(0) - if percent { 2 } else { 0 };
+        let shift = exponent.unwrap_or(0) - if around.is_percent { 2 } else { 0 };
         let mut decimals = [0; 2];
         for (power, decimals) in powers.iter_mut().zip(&mut decimals) {
             let Some(power) = power else { continue };
@@ -98,12 +52,12 @@ impl WrittenNumber {
         let mantissa = || body.bytes().filter(u8::is_ascii_digit).count();
         let kept = exponent.and_then(|_| u32::try_from(mantissa()).ok());
         Some(Self {
-            negative: negative == Some(true) && digits.all != 0,
+            negative: around.negative == Some(true) && digits.all != 0,
             digits,
             powers,
             decimals,
             kept: kept.unwrap_or(CERTAIN_DIGITS),
-            currency,
+            currency: around.currency,
         })
     }
 
@@ -201,14 +155,6 @@ impl fmt::Display for Number {
         let (whole, fraction) = digits.split_at(digits.len() - decimals);
         write!(f, "{sign}{whole}.{fraction}")
     }
-}
-
-/// Whether the number is negative, and the rest.
-fn sign_before(text: &str) -> Option<(bool, &str)> {
-    let minus = text.strip_prefix(['-', '\u{2212}']);
-    let plus = || Some((false, text.strip_prefix('+')?));
-    let (negative, rest) = minus.map(|rest| (true, rest)).or_else(plus)?;
-    Some((negative, rest.trim_start()))
 }
 
 /// Splits `1.5E+10`. The exponent has a sign, as every program writes it, or the number has a

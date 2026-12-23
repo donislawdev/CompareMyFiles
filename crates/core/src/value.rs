@@ -4,6 +4,7 @@
 //! the month first. One text often fits both, so `1,234` has two values until something else in
 //! its column shows which way it was written. Nothing is decided here.
 
+mod around;
 mod currency;
 mod date;
 mod number;
