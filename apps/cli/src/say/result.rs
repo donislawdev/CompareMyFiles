@@ -6,10 +6,8 @@ use compare_engine::{
 
 use crate::args::EXACT;
 
-use super::{FILES, command, count, list, partnered, rows, sign, visible};
-
-/// Columns written differently that are shown with an example.
-const EXAMPLES: usize = 10;
+use super::causes::causes;
+use super::{FILES, command, count, list, names_of, partnered, rows, sign, visible};
 
 pub fn result(
     names: &[String; 2],
@@ -55,9 +53,6 @@ pub fn result(
             &format!("Columns only in the {} file: {alone}", FILES[i]),
         );
     }
-    rewritten_columns(tables, outcome)
-        .iter()
-        .for_each(|column| line(&mut text, column));
     for renamed in &outcome.renamed {
         let [first, second] = names_of(tables, renamed.pair);
         let hint = format!(
@@ -71,6 +66,9 @@ pub fn result(
         );
         line(&mut text, &hint);
     }
+    causes(names, comparison, outcome)
+        .iter()
+        .for_each(|cause| line(&mut text, cause));
     if !outcome.differs() {
         let how = if ledger.rewritten > 0 {
             " in the values, only in the way they are written"
@@ -93,31 +91,6 @@ pub fn result(
             .for_each(|note| line(&mut text, &format!("  {note}")));
     }
     text
-}
-
-/// Which columns write the same values in another way, each with an example.
-fn rewritten_columns(tables: [&Table; 2], outcome: &Outcome) -> Vec<String> {
-    let all = &outcome.differences.rewritten;
-    let shown = all.iter().take(EXAMPLES).map(|column| {
-        let [name, _] = names_of(tables, column.pair);
-        let row = column.example as usize;
-        let partner = outcome.matches.partner(row).unwrap_or_default();
-        format!(
-            "'{}' has the same value written differently in {}, such as '{}' and '{}'",
-            visible(name),
-            rows(column.rows),
-            visible(tables[0].cell(column.pair.first, row)),
-            visible(tables[1].cell(column.pair.second, partner)),
-        )
-    });
-    let mut lines: Vec<String> = shown.collect();
-    if let Some(hidden) = all.len().checked_sub(EXAMPLES + 1) {
-        lines.push(format!(
-            "The same goes for {}",
-            count(hidden as u64 + 1, "more column", "more columns")
-        ));
-    }
-    lines
 }
 
 /// The plan, before any number that depends on it.
@@ -154,11 +127,6 @@ fn key_column(tables: [&Table; 2], pair: ColumnPair) -> String {
         text += &format!(" (in the second file '{}')", visible(second));
     }
     text
-}
-
-fn names_of(tables: [&Table; 2], pair: ColumnPair) -> [&str; 2] {
-    let [first, second] = tables.map(Table::names);
-    [&first[pair.first], &second[pair.second]]
 }
 
 fn line(text: &mut String, line: &str) {

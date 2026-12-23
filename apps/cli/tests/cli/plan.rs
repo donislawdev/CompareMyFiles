@@ -21,6 +21,9 @@ Columns only in the first file: 'Price'
 Columns only in the second file: 'Cost'
 'Price' and 'Cost' may be one column, with the same value in 3 of 4 rows. To compare them, add \
 --same-column Price Cost
+
+What changed
+  'No' in 3 rows: another value, such as '2' and '3'
 ";
     let said = run_with(&folder, files, &[]);
     assert_eq!(
@@ -176,7 +179,7 @@ fn a_name_is_compared_as_it_is_in_the_file() {
     );
     assert!(
         two.out
-            .contains("'Id\u{FFFD}' (in the second file 'Id\u{FFFD}')"),
+            .contains("'Id<U+200E>' (in the second file 'Id<U+200F>')"),
         "{}{}",
         two.out,
         two.err

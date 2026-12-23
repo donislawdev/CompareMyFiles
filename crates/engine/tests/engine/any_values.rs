@@ -3,6 +3,7 @@
 use compare_engine::Notation;
 use proptest::prelude::*;
 
+use crate::reasons::all_causes;
 use crate::values::{COMMA, DAY, MONTH, POINT, said, states};
 
 /// A value and the ways to write it. A number is counted in thousandths, and a date in days.
@@ -119,5 +120,15 @@ proptest! {
         });
         prop_assert_eq!(said(&first, &second), said(&second, &first));
         prop_assert_eq!(said(&first, &first), "=".repeat(first.len()));
+    }
+    /// Texts with signs that are easy to mix up. Each difference has one cause, and with the files
+    /// the other way round it has the same one.
+    #[test]
+    fn any_difference_has_its_cause(rows in proptest::collection::vec(["[aAz\u{430}\u{A0}\u{200B}'\u{2019}0 \u{E9}\u{301}?\u{142}\u{B3}\u{C3}\n-]{0,6}", "[aAz\u{430}\u{A0} 0\u{E9}?\u{B3}NULul-]{0,6}"], 1..6)) {
+        let [first, second] = [0, 1].map(|side| {
+            rows.iter().map(|row| row[side].as_str()).collect::<Vec<&str>>()
+        });
+        prop_assert_eq!(said(&first, &second), said(&second, &first));
+        prop_assert_eq!(all_causes(&first, &second, false), all_causes(&second, &first, true));
     }
 }

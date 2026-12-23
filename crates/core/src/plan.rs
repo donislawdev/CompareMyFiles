@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::{ColumnPair, Notation, PlanProblem, Side, Table};
+use crate::{Allowed, ColumnPair, Notation, PlanProblem, Side, Table};
 
 /// The settings of a comparison. The window, the page and the console fill in this one type.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,6 +17,7 @@ pub struct CompareSpec {
     /// name in the second one.
     pub same_columns: Vec<[String; 2]>,
     pub notation: Notation,
+    pub allowed: Allowed,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub struct Plan {
     /// Columns only one of the files has, for each file.
     pub alone: [Vec<usize>; 2],
     pub notation: Notation,
+    pub allowed: Allowed,
 }
 
 /// Two tables and the plan of comparing them, which every step needs together.
@@ -72,6 +74,7 @@ impl Plan {
             compared: Vec::new(),
             alone: [Vec::new(), Vec::new()],
             notation: Notation::default(),
+            allowed: Allowed::default(),
         }
     }
 }
@@ -86,6 +89,7 @@ pub struct Columns {
     /// Columns only one of the files has, for each file.
     pub alone: [Vec<usize>; 2],
     notation: Notation,
+    allowed: Allowed,
 }
 
 impl Columns {
@@ -124,6 +128,7 @@ impl Columns {
             pairs,
             alone,
             notation: spec.notation,
+            allowed: spec.allowed.clone(),
         })
     }
 
@@ -137,6 +142,7 @@ impl Columns {
             compared,
             alone: self.alone,
             notation: self.notation,
+            allowed: self.allowed,
         }
     }
 }

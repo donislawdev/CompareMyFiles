@@ -21,7 +21,12 @@ const PLACES: [Place; 9] = [
     Place {
         name: "compare-core",
         may_use: &[],
-        libraries: &["foldhash", "hashbrown"],
+        libraries: &[
+            "encoding_rs",
+            "foldhash",
+            "hashbrown",
+            "unicode-normalization",
+        ],
     },
     Place {
         name: "compare-formats",
@@ -145,7 +150,7 @@ fn the_check_sees_a_wrong_direction_and_an_unknown_crate() {
         problems(&broken),
         [
             "compare-core must not use compare-engine",
-            r#"compare-core is made of {"left-pad"} and not of ["foldhash", "hashbrown"]"#,
+            r#"compare-core is made of {"left-pad"} and not of ["encoding_rs", "foldhash", "hashbrown", "unicode-normalization"]"#,
             "stray has no place in the layers"
         ]
     );

@@ -17,7 +17,7 @@ pub enum Request {
     Compare {
         files: [OsString; 2],
         inputs: [InputSpec; 2],
-        spec: CompareSpec,
+        spec: Box<CompareSpec>,
     },
 }
 
@@ -34,11 +34,11 @@ pub enum Mistake {
     NotTwoNames,
     /// A value that is not valid text, so no column can have such a name.
     NotText { option: &'static str, given: String },
-    /// A separator or an encoding that does not exist.
+    /// A value this option does not take, such as an encoding that does not exist.
     WrongValue { option: &'static str, given: String },
-    /// Two answers about the same file.
+    /// Two answers to one question.
     Twice { option: &'static str },
-    /// An answer about numbers or dates next to `--exact`, which does not read them.
+    /// What counts as the same value next to `--exact`, for which only the same text does.
     NotWithExact { option: &'static str },
     /// `--version` or `--license` next to files or their settings.
     NotAlone { option: &'static str },
@@ -55,12 +55,18 @@ pub const ENCODING: &str = "--encoding";
 pub const DECIMAL: &str = "--decimal";
 pub const DATES: &str = "--dates";
 pub const EXACT: &str = "--exact";
+pub const IGNORE_CASE: &str = "--ignore-case";
+pub const EMPTY: &str = "--empty";
+pub const TOLERANCE: &str = "--tolerance";
 const VERSION: &str = "--version";
 const LICENSE: &str = "--license";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 10] = [
+pub const OPTIONS: [&str; 13] = [
     KEY,
     SAME_COLUMN,
+    IGNORE_CASE,
+    TOLERANCE,
+    EMPTY,
     EXACT,
     DECIMAL,
     DATES,
@@ -70,7 +76,7 @@ pub const OPTIONS: [&str; 10] = [
     VERSION,
     LICENSE,
 ];
-const WITH_VALUE: [&str; 5] = [KEY, DECIMAL, DATES, SEPARATOR, ENCODING];
+const WITH_VALUE: [&str; 7] = [KEY, TOLERANCE, EMPTY, DECIMAL, DATES, SEPARATOR, ENCODING];
 /// Words that will be commands. They are taken from the first version on, so that a script
 /// comparing a file with such a name does not change its meaning later.
 const RESERVED: [&str; 3] = ["add-columns", "check", "chars"];
@@ -96,7 +102,7 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         && seen.spec == CompareSpec::default()
         && seen.inputs == [InputSpec::default(); 2];
     let mut mistakes = seen.mistakes;
-    mistakes.extend(input::not_with_exact(&seen.spec.notation));
+    mistakes.extend(input::not_with_exact(&seen.spec));
     if seen.help && mistakes.is_empty() {
         return Ok(Request::Help);
     }
@@ -121,7 +127,7 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         .any(|m| matches!(m, Mistake::Unknown { .. }));
     match <[OsString; 2]>::try_from(seen.files) {
         Ok(files) if mistakes.is_empty() => {
-            let (spec, inputs) = (seen.spec, seen.inputs);
+            let (spec, inputs) = (Box::new(seen.spec), seen.inputs);
             Ok(Request::Compare {
                 files,
                 inputs,
@@ -170,6 +176,7 @@ impl Seen {
             match &*text {
                 "--help" | "-h" => seen.help = true,
                 EXACT => seen.spec.notation.exact = true,
+                IGNORE_CASE => seen.spec.allowed.case = true,
                 VERSION | "-V" => seen.alone = Some(VERSION),
                 LICENSE => seen.alone = Some(LICENSE),
                 // What follows is a file, also when its name starts with a hyphen.
@@ -189,6 +196,9 @@ impl Seen {
             Ok(name) if option == KEY => {
                 self.spec.key.push(name);
                 Ok(())
+            }
+            Ok(value) if [EMPTY, TOLERANCE].contains(&option) => {
+                input::allow(&mut self.spec.allowed, option, value)
             }
             Ok(value) => {
                 let notation = &mut self.spec.notation;

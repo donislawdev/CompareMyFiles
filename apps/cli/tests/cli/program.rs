@@ -67,6 +67,9 @@ Rows matched by: 'Id'. Columns compared: 2.
 2 only in the first file   2 only in the second file
 Columns only in the first file: 'Old'
 
+What changed
+  'Price' in 1 row: another value, such as '5' and '6'
+
 Notes
   a.csv: 1 empty row was skipped, in line 5.
   a.csv: 1 row has no value in the key, so nothing in the other file belongs to it.

@@ -1,5 +1,5 @@
 use super::*;
-use compare_engine::{DateOrder, DecimalSign, Notation};
+use compare_engine::{Allowed, DateOrder, DecimalSign, Distance, Notation};
 use proptest::prelude::*;
 
 fn ask(args: &[&str]) -> Result<Request, Vec<Mistake>> {
@@ -11,10 +11,10 @@ fn compare(files: [&str; 2], key: &[&str]) -> Result<Request, Vec<Mistake>> {
     Ok(Request::Compare {
         files: files.map(OsString::from),
         inputs: [InputSpec::default(); 2],
-        spec: CompareSpec {
+        spec: Box::new(CompareSpec {
             key,
             ..CompareSpec::default()
-        },
+        }),
     })
 }
 
@@ -111,6 +111,51 @@ fn how_numbers_and_dates_are_written() {
 }
 
 #[test]
+fn what_counts_as_the_same_value() {
+    let allowed = |args: &[&str]| match ask(&[&["a", "b"], args].concat()) {
+        Ok(Request::Compare { spec, .. }) => Ok(spec.allowed),
+        Ok(other) => panic!("{other:?}"),
+        Err(mistakes) => Err(mistakes),
+    };
+    let args = [
+        IGNORE_CASE,
+        "--empty",
+        "NULL",
+        "--empty=--",
+        "--empty",
+        "-",
+        "--tolerance=0.01",
+    ];
+    let expected = Allowed {
+        case: true,
+        empty_words: ["NULL", "--", "-"].map(str::to_owned).to_vec(),
+        distance: Distance::read("0.01"),
+    };
+    assert!(expected.distance.is_some());
+    assert_eq!(allowed(&args), Ok(expected));
+    let both = |option| Mistake::NotWithExact { option };
+    let all = vec![both(IGNORE_CASE), both(TOLERANCE), both(EMPTY)];
+    assert_eq!(allowed(&[&args[..], &[EXACT]].concat()), Err(all));
+    for (option, given) in [
+        (EMPTY, " "),
+        (TOLERANCE, "-1"),
+        (TOLERANCE, "1%"),
+        (TOLERANCE, "0,01"),
+        (TOLERANCE, "first=1"),
+    ] {
+        let given = given.to_owned();
+        let args = [option, given.as_str()];
+        let wrong = Mistake::WrongValue {
+            option,
+            given: given.clone(),
+        };
+        assert_eq!(allowed(&args), Err(vec![wrong]));
+    }
+    let twice = Mistake::Twice { option: TOLERANCE };
+    assert_eq!(allowed(&[TOLERANCE, "1", TOLERANCE, "2"]), Err(vec![twice]));
+}
+
+#[test]
 fn one_column_with_two_names() {
     let args = [
         "--same-column",
@@ -194,6 +239,7 @@ proptest! {
             Just("-V".to_owned()), Just("check".to_owned()), ".{0,8}", "-.{0,8}",
             Just("--same-column".to_owned()), Just("--exact".to_owned()),
             Just("--decimal=point".to_owned()), Just("--dates=second=day-first".to_owned()),
+            Just(IGNORE_CASE.to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
         ],
         0..9,
     )) {
@@ -201,9 +247,15 @@ proptest! {
             // Nothing the person wrote may get lost.
             Ok(Request::Compare { files, spec, .. }) => {
                 let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
-                let options = ["--key", SAME_COLUMN, EXACT, "--decimal=point", "--dates=second=day-first"];
-                let marks = args[..end].iter().filter(|a| options.contains(&a.as_str())).count()
-                    + usize::from(end < args.len());
+                let options = [
+                    "--key", SAME_COLUMN, EXACT, IGNORE_CASE, "--decimal=point", "--dates=second=day-first",
+                ];
+                let is_option = |arg: &&String| {
+                    options.contains(&arg.as_str())
+                        || arg.starts_with("--empty=")
+                        || arg.starts_with("--tolerance=")
+                };
+                let marks = args[..end].iter().filter(is_option).count() + usize::from(end < args.len());
                 prop_assert_eq!(words(&files, &spec) + marks, args.len());
             }
             Ok(_) => {}

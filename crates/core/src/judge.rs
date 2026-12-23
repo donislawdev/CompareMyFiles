@@ -2,7 +2,9 @@
 
 use alloc::vec::Vec;
 
+use crate::allowed::Allowed;
 use crate::habit::Question;
+use crate::matches::number;
 use crate::profile::Profile;
 use crate::sample::{hash, hash_or_zero};
 use crate::table::PairedColumn;
@@ -15,6 +17,22 @@ pub struct Judgement {
     pub kind: ValueKind,
     /// At least one. More than one when the values do not tell.
     pub ways: Ways,
+    /// The most decimals of a number in each file, in both notations.
+    pub decimals: [[i64; 2]; 2],
+}
+
+/// What two different texts of one pair of rows are.
+#[derive(Debug, Clone, Copy)]
+pub enum PairKind {
+    /// At least one of them is neither a number nor a date.
+    Texts,
+    /// The ways in which they are the same value, and those in which they are close enough, at
+    /// least one.
+    Values { same: Ways, close: Ways },
+    /// Two numbers, and one of them can be the other one with fewer digits.
+    Shortened,
+    /// Two values that are not the same in any way.
+    Different,
 }
 
 impl Judgement {
@@ -65,6 +83,10 @@ pub struct Judge {
     alike: bool,
     /// The one who compares the rows gives the pairs that differ with `add_pair`.
     is_given_pairs: bool,
+    /// Numbers that are close enough, and words that say nothing about the column.
+    allowed: Allowed,
+    /// The value that made its column a text, because it is not like the others.
+    odd: Option<(Side, u32)>,
 }
 
 impl Judge {
@@ -76,36 +98,61 @@ impl Judge {
             row: 0,
             alike,
             is_given_pairs: false,
+            allowed: Allowed::NONE,
+            odd: None,
         }
     }
 
-    /// For the one who compares the rows. With `is_exact` nothing is read as a value.
-    pub const fn given_pairs(is_exact: bool) -> Self {
-        let profile = if is_exact {
-            Profile::TEXT
-        } else {
-            Profile::NEW
+    /// For the one who compares the rows.
+    pub fn given_pairs(allowed: Allowed) -> Self {
+        let mut judge = Self::new(false);
+        judge.is_given_pairs = true;
+        judge.allowed = allowed;
+        judge
+    }
+
+    /// Takes different texts of one pair of rows, and says what they are.
+    pub fn add_pair(&mut self, rows: [usize; 2], first: &str, second: &str) -> PairKind {
+        let one = self.add(Side::First, rows[0], first);
+        let other = self.add(Side::Second, rows[1], second);
+        let Some((one, other)) = one.zip(other) else {
+            return PairKind::Texts;
         };
-        Self {
-            profiles: [profile; 2],
-            is_given_pairs: true,
-            ..Self::new(false)
+        let same = one.ways(&other);
+        self.alike |= same == Ways::ALIKE;
+        let distance = self.allowed.distance;
+        let near = distance.map(|distance| one.near(&other, distance.0));
+        let close = same.or(near.unwrap_or(Ways::NONE));
+        if !close.is_empty() {
+            PairKind::Values { same, close }
+        } else if one.may_be_shortened(&other) {
+            PairKind::Shortened
+        } else {
+            PairKind::Different
         }
     }
 
-    /// Takes different texts of one pair of rows, and returns the ways in which they are one
-    /// value.
-    pub fn add_pair(&mut self, first: &str, second: &str) -> Ways {
-        if self.is_text() {
-            return Ways::NONE;
+    /// Reads a text of the column, and learns from it unless the person says that it is a word
+    /// for an empty cell.
+    fn add(&mut self, side: Side, row: usize, text: &str) -> Option<Value> {
+        if self.allowed.is_empty_word(text) {
+            return None;
         }
-        let (one, other) = (Value::read(first), Value::read(second));
-        self.profiles[0].add(first, one);
-        self.profiles[1].add(second, other);
-        let both = one.zip(other);
-        let ways = both.map_or(Ways::NONE, |(one, other)| one.ways(&other));
-        self.alike |= ways == Ways::ALIKE;
-        ways
+        let value = Value::read(text);
+        self.learn(side, row, text, value);
+        value
+    }
+
+    fn learn(&mut self, side: Side, row: usize, text: &str, value: Option<Value>) {
+        if !self.is_text() {
+            self.profiles[side.index()].add(text, value);
+            self.odd = self.is_text().then(|| (side, number(row)));
+        }
+    }
+
+    /// The value that shows that this column holds codes or words, when one was seen.
+    pub const fn odd(&self) -> Option<(Side, u32)> {
+        self.odd
     }
 
     /// Looks at about this many cells.
@@ -129,7 +176,7 @@ impl Judge {
             Side::Second => {
                 for &row in &alone[from..self.row] {
                     let text = column.cell(Side::Second, row as usize);
-                    self.profiles[1].add(text, Value::read(text));
+                    self.add(Side::Second, row as usize, text);
                 }
             }
         }
@@ -146,26 +193,29 @@ impl Judge {
     fn add_row(&mut self, column: PairedColumn, row: usize, partner: Option<usize>) {
         let text = column.cell(Side::First, row);
         let Some(partner) = partner else {
-            return self.profiles[0].add(text, Value::read(text));
+            self.add(Side::First, row, text);
+            return;
         };
         let other = column.cell(Side::Second, partner);
         if text != other {
             if !self.is_given_pairs {
-                self.add_pair(text, other);
+                self.add_pair([row, partner], text, other);
             }
             return;
         }
-        let value = Value::read(text);
-        for profile in &mut self.profiles {
-            profile.add(text, value);
+        if self.allowed.is_empty_word(text) {
+            return;
         }
+        let value = Value::read(text);
+        self.learn(Side::First, row, text, value);
+        self.learn(Side::Second, partner, text, value);
         // A text with two meanings stands in both files. It would be a strange chance if they
         // were written differently.
         self.alike |= value.is_some_and(|value| value.is_unclear());
     }
 
     /// One of the columns holds codes, so nothing in them is a number or a date.
-    fn is_text(&self) -> bool {
+    pub fn is_text(&self) -> bool {
         self.profiles.iter().any(Profile::is_text)
     }
 
@@ -183,7 +233,12 @@ impl Judge {
         if self.alike && !alike.is_empty() {
             ways = alike;
         }
-        Some(Judgement { kind, ways })
+        let decimals = [self.profiles[0].decimals, self.profiles[1].decimals];
+        Some(Judgement {
+            kind,
+            ways,
+            decimals,
+        })
     }
 
     fn ways(&self) -> Option<(ValueKind, Ways)> {

@@ -1,5 +1,7 @@
 //! A number the way people write it: `1 234,50 z\u{142}`, `1,234.50`, `(120.00)`, `5%`, `1.5E+10`.
 
+use core::fmt;
+
 use super::currency::Currency;
 use super::has_digit;
 
@@ -16,6 +18,11 @@ pub struct WrittenNumber {
     negative: bool,
     digits: Digits,
     powers: Powers,
+    /// Digits after the decimal sign as written, so 2 for `5.00`. For both notations.
+    pub decimals: [i64; 2],
+    /// How many digits this way of writing keeps: those before the exponent, or the 15 that a
+    /// spreadsheet keeps.
+    kept: u32,
     pub currency: Option<Currency>,
 }
 
@@ -52,6 +59,13 @@ impl WrittenNumber {
             {
                 (rest, currency) = (after, Some(found));
             }
+            if negative.is_none() && currency.is_none() {
+                break;
+            }
+        }
+        // A word with a digit in it ends here.
+        if !rest.starts_with(|c: char| matches!(c, '0'..='9' | '.' | ',')) {
+            return None;
         }
         let mut percent = false;
         if !rest.ends_with(|c: char| c.is_ascii_digit()) {
@@ -74,13 +88,21 @@ impl WrittenNumber {
         let (body, exponent) = split_exponent(rest)?;
         let (digits, mut powers) = read_body(body, exponent.is_some())?;
         let shift = exponent.unwrap_or(0) - if percent { 2 } else { 0 };
-        for power in powers.iter_mut().flatten() {
-            *power = if digits.all == 0 { 0 } else { *power + shift };
+        let mut decimals = [0; 2];
+        for (power, decimals) in powers.iter_mut().zip(&mut decimals) {
+            let Some(power) = power else { continue };
+            let written = *power + shift;
+            *decimals = (i64::from(digits.zeros) - written).max(0);
+            *power = if digits.all == 0 { 0 } else { written };
         }
+        let mantissa = || body.bytes().filter(u8::is_ascii_digit).count();
+        let kept = exponent.and_then(|_| u32::try_from(mantissa()).ok());
         Some(Self {
             negative: negative == Some(true) && digits.all != 0,
             digits,
             powers,
+            decimals,
+            kept: kept.unwrap_or(CERTAIN_DIGITS),
             currency,
         })
     }
@@ -111,6 +133,73 @@ impl WrittenNumber {
             || is_noise
                 && (one.rounded(a.power) == Some((two.all, b.power))
                     || two.rounded(b.power) == Some((one.all, a.power)))
+    }
+
+    /// Whether `short` is this number rounded to so many decimals, and this one has more.
+    pub fn is_rounded(&self, notation: usize, short: Number, decimals: i64) -> bool {
+        let half = Number::half_of(decimals);
+        let is_near = |exact: Number| exact.is_within(short, half);
+        self.decimals[notation] > decimals && self.exact(notation).is_some_and(is_near)
+    }
+
+    /// Whether the last digits of this number became zeros in `short`, as in `1.23457E+15` or in
+    /// a spreadsheet, which keeps 15 of them.
+    pub fn is_cut(&self, notation: usize, short: &Self, notation_of_short: usize) -> bool {
+        let (Some(long), Some(end)) = (self.exact(notation), short.exact(notation_of_short)) else {
+            return false;
+        };
+        // The place of the last digit that is kept.
+        let unit = long.power + i64::from(self.digits.count) - i64::from(short.kept);
+        let one = Number {
+            negative: false,
+            digits: 1,
+            power: unit,
+        };
+        self.digits.count > short.kept && end.power >= unit && long.is_within(end, one)
+    }
+}
+
+impl Number {
+    /// Half of the last decimal, so 0.005 for two of them.
+    pub const fn half_of(decimals: i64) -> Self {
+        Self {
+            negative: false,
+            digits: 5,
+            power: -decimals - 1,
+        }
+    }
+
+    /// Whether two numbers are not further apart than this. Counted exactly, and `false` for the
+    /// few that are too long to count with.
+    pub fn is_within(self, other: Self, distance: Self) -> bool {
+        let power = self.power.min(other.power).min(distance.power);
+        let whole = |number: Self| {
+            let shift = u32::try_from(number.power - power).ok()?;
+            number.digits.checked_mul(10_u128.checked_pow(shift)?)
+        };
+        let far = |one: u128, two: u128| {
+            if self.negative == other.negative {
+                Some(one.abs_diff(two))
+            } else {
+                one.checked_add(two)
+            }
+        };
+        let apart = whole(self).zip(whole(other)).and_then(|(a, b)| far(a, b));
+        apart.zip(whole(distance)).is_some_and(|(a, b)| a <= b)
+    }
+}
+
+impl fmt::Display for Number {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sign = if self.negative { "-" } else { "" };
+        if self.power >= 0 {
+            let zeros = usize::try_from(self.power).unwrap_or(0);
+            return write!(f, "{sign}{}{:0<zeros$}", self.digits, "");
+        }
+        let decimals = usize::try_from(-self.power).unwrap_or(0);
+        let digits = alloc::format!("{:0>1$}", self.digits, decimals + 1);
+        let (whole, fraction) = digits.split_at(digits.len() - decimals);
+        write!(f, "{sign}{whole}.{fraction}")
     }
 }
 
