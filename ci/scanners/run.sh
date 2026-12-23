@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 name=${1:?which scanner}
 shift
 image=$(sed -n "s/^FROM \(.*\) AS $name\$/\1/p" "$here/Dockerfile")
-if [ -z "$image" ]; then
+if [[ -z "$image" ]]; then
   echo "$here/Dockerfile names no scanner $name" >&2
   exit 2
 fi

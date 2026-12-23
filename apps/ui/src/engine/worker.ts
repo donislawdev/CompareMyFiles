@@ -21,6 +21,6 @@ async function answer({ id }: Question): Promise<Answer> {
   }
 }
 
-self.addEventListener("message", (event: MessageEvent<Question>) => {
-  void answer(event.data).then((result) => self.postMessage(result));
+globalThis.addEventListener("message", (event: MessageEvent<Question>) => {
+  void answer(event.data).then((result) => globalThis.postMessage(result));
 });
