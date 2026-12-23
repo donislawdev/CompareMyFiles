@@ -8,11 +8,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# A newer push to a pull request ends the run of the older one, whose answer nobody needs.
-# On main every commit is checked to the end.
+# A newer push ends the run of the older one, on main too: the newer one checks the same code and
+# more. Otherwise old runs keep waiting for a macOS runner, which can take longer than all the rest.
 concurrency:
-  group: build-and-test-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: build-and-test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   programs:
