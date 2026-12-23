@@ -178,6 +178,42 @@ fn a_dangerous_name_is_shown_and_not_offered() {
     );
 }
 
+/// Whether the key has one name or two is a question about the names in the files, not about the
+/// signs that stand for invisible characters on the screen.
+#[test]
+fn a_name_is_compared_as_it_is_in_the_file() {
+    let marks = ["Id\u{200E}", "Id\u{200F}"];
+    let [left, right] = marks.map(|name| format!("{name},V\n1,x\n2,y\n"));
+    let folder = folder(
+        "raw-names",
+        &[
+            ("line-end.csv", b"\"Id\n\",V\n1,x\n2,y\n"),
+            ("plain.csv", b"Id,V\n1,x\n2,z\n"),
+            ("left.csv", left.as_bytes()),
+            ("right.csv", right.as_bytes()),
+        ],
+    );
+    let one = run_in(&folder, &["line-end.csv", "plain.csv", "--key", "Id"]);
+    assert!(
+        one.out.contains("Rows matched by: 'Id\u{240A}'. "),
+        "{}{}",
+        one.out,
+        one.err
+    );
+    let options = ["--same-column", marks[0], marks[1], "--key", marks[0]];
+    let two = run_in(
+        &folder,
+        &[&["left.csv", "right.csv"][..], &options].concat(),
+    );
+    assert!(
+        two.out
+            .contains("'Id\u{FFFD}' (in the second file 'Id\u{FFFD}')"),
+        "{}{}",
+        two.out,
+        two.err
+    );
+}
+
 #[test]
 fn settings_that_do_not_fit_are_all_named() {
     let folder = folder(

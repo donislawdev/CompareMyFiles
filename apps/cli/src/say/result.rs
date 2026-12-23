@@ -99,12 +99,12 @@ fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
 }
 
 fn key_column(tables: [&Table; 2], pair: ColumnPair) -> String {
-    let [first, second] = names_of(tables, pair).map(visible);
-    if is_same_name(&first, &second) {
-        format!("'{first}'")
-    } else {
-        format!("'{first}' (in the second file '{second}')")
+    let [first, second] = names_of(tables, pair);
+    let mut text = format!("'{}'", visible(first));
+    if !is_same_name(first, second) {
+        text += &format!(" (in the second file '{}')", visible(second));
     }
+    text
 }
 
 fn names_of(tables: [&Table; 2], pair: ColumnPair) -> [&str; 2] {
