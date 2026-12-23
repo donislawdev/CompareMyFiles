@@ -122,7 +122,7 @@ fn codes_are_compared_as_text() {
         assert_eq!(said(&["1.50", "2"], &["1.5", code]), "xx", "{code}");
     }
     // A word says nothing about the numbers around it.
-    for word in ["", "none", "N/A", "-", "#DIV/0!"] {
+    for word in ["", "none", "N/A", "-", "#DIV/0!", "#DZIEL/0!", "#N/D!"] {
         assert_eq!(said(&["1.50", word], &["1.5", word]), "~=", "{word}");
         assert_eq!(said(&["1.50", word], &["1.5", "7"]), "~x", "{word}");
     }

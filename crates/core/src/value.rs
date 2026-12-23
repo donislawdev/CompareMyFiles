@@ -112,9 +112,11 @@ impl Value {
 }
 
 /// Whether there is anything to read in this text. A word such as `none` is neither a number
-/// nor a code, so it says nothing about its column. The Excel error has a zero in it.
+/// nor a code, so it says nothing about its column. Neither does an Excel error, and one of them
+/// has a zero in every language: `#DIV/0!`, `#DZIEL/0!`.
 pub fn has_digit(text: &str) -> bool {
-    text.bytes().any(|byte| byte.is_ascii_digit()) && text != "#DIV/0!"
+    let is_error = text.starts_with('#') && text.ends_with("/0!");
+    !is_error && text.bytes().any(|byte| byte.is_ascii_digit())
 }
 
 /// The ways in which two texts are one value.
