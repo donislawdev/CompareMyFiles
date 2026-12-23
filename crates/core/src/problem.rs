@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::pair::{ColumnPair, KeyGuess, Side};
+use crate::value::ValueKind;
 
 /// What a file turned out to be, judged by its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +94,17 @@ pub enum ReadProblem {
     Unsupported(Kind),
 }
 
+/// Values that can be read in two ways, when that changes the result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unclear {
+    pub pair: ColumnPair,
+    pub kind: ValueKind,
+    /// A row of each file that shows it.
+    pub rows: [u32; 2],
+    /// The files that somebody has to say it for.
+    pub open: [bool; 2],
+}
+
 /// Why two files cannot be compared with these settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanProblem {
@@ -126,4 +138,5 @@ pub enum PlanProblem {
     UnclearKey {
         name: String,
     },
+    Unclear(Unclear),
 }

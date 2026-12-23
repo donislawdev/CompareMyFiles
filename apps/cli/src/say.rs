@@ -4,19 +4,21 @@
 mod command;
 mod problems;
 mod result;
+mod unclear;
 
 pub use problems::{changed, not_opened, not_read, not_written, unbalanced, wrong_settings};
 pub use result::result;
 
 use compare_engine::{KeyGuess, Table};
 
-use crate::args::{Mistake, SAME_COLUMN, SEPARATOR, SIGNS};
+use crate::args::{DATES, DECIMAL, EXACT, Mistake, SAME_COLUMN, SEPARATOR, SIGNS};
 
 pub const HELP: &str = "\
 Compare two CSV files and see how many rows differ.
 
 This is an early development version. It reads CSV and other text files with a separator
-between the values, and compares the values exactly as they are written.
+between the values. The same number or date written in another way, such as 1,234.50 and
+1234.5, is counted apart and is not a difference.
 
 Usage: compare-my-files FIRST SECOND [OPTIONS]
 
@@ -27,6 +29,11 @@ Options:
       --same-column NAME NAME
                         One column that has two names: the name in the first file and then
                         the name in the second file
+      --exact           Compare the values letter by letter, so that 1.50 and 1.5 are different
+      --decimal SIGN    What stands before the fraction of a number: point (1,234.50) or
+                        comma (1.234,50). Needed only when the program asks for it
+      --dates ORDER     What comes first in a date like 03/04/2026: day-first or month-first.
+                        Needed only when the program asks for it
       --separator SIGN  What stands between the values: comma, semicolon, tab, pipe, space
                         or another sign. Without this option the program finds it out
       --encoding NAME   How the letters are saved, such as utf-8, windows-1250 or utf-16le.
@@ -36,11 +43,12 @@ Options:
   -V, --version         Show the version
       --license         Show the license
 
-A separator or an encoding for only one of the files: --encoding second=windows-1250
+--decimal, --dates, --separator and --encoding can be for only one of the files:
+--encoding second=windows-1250
 A file whose name starts with a hyphen goes after two hyphens: --key ID -- -a.csv b.csv
 
 Exit codes:
-  0  no differences
+  0  no differences, or only in the way the same values are written
   1  there are differences
   2  the command has to be corrected
   3  a file cannot be read
@@ -54,6 +62,8 @@ Please report it with the lines above: https://github.com/donislawdev/CompareMyF
 
 /// Names of columns shown in one list. A table can have thousands.
 const LISTED: usize = 20;
+/// What the options call the two files.
+const FILES: [&str; 2] = ["first", "second"];
 
 /// The text with a visible sign in place of every character that would act on the terminal:
 /// change its colour, move the cursor or turn the direction of the text.
@@ -134,11 +144,16 @@ pub fn mistake(mistake: &Mistake) -> String {
              file and its name in the second file. For example: {SAME_COLUMN} Price Cost"
         ),
         Mistake::WrongValue { option, given } => {
-            let allowed = if *option == SEPARATOR {
-                "Give comma, semicolon, tab, pipe, space or one sign that is not a letter, a \
-                 digit or a quotation mark"
-            } else {
-                "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2"
+            let allowed = match *option {
+                SEPARATOR => {
+                    "Give comma, semicolon, tab, pipe, space or one sign that is not a letter, a \
+                     digit or a quotation mark"
+                }
+                DECIMAL => "Give point or comma",
+                DATES => "Give day-first or month-first",
+                _ => {
+                    "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2"
+                }
             };
             format!(
                 "error: '{}' is not a value for '{option}'. {allowed}.",
@@ -148,6 +163,10 @@ pub fn mistake(mistake: &Mistake) -> String {
         Mistake::Twice { option } => format!(
             "error: '{option}' was given twice for the same file. For different files, write \
              {option} first=... {option} second=..."
+        ),
+        Mistake::NotWithExact { option } => format!(
+            "error: '{option}' cannot be used together with '{EXACT}', which compares numbers and \
+             dates letter by letter."
         ),
         Mistake::NotText { option, given } => {
             format!(

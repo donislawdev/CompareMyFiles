@@ -1,14 +1,12 @@
 //! The built program, run the way a person or a script runs it.
 
-mod support;
-
 #[cfg(unix)]
 use std::io::Write;
 use std::path::Path;
 #[cfg(unix)]
 use std::process::Command;
 
-use support::{Said, folder, refused, run_in};
+use crate::support::{Said, folder, refused, run_in};
 
 fn run(args: &[&str]) -> Said {
     run_in(Path::new("."), args)

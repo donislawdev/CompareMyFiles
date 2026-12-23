@@ -1,10 +1,15 @@
 //! The result of a comparison.
 
-use compare_engine::{ColumnPair, Comparison, Layout, Lines, Note, Outcome, Table, is_same_name};
+use compare_engine::{
+    ColumnPair, Comparison, Layout, Lines, Note, Outcome, Side, Table, is_same_name,
+};
 
-use super::{command, count, list, partnered, rows, sign, visible};
+use crate::args::EXACT;
 
-const FILES: [&str; 2] = ["first", "second"];
+use super::{FILES, command, count, list, partnered, rows, sign, visible};
+
+/// Columns written differently that are shown with an example.
+const EXAMPLES: usize = 10;
 
 pub fn result(
     names: &[String; 2],
@@ -16,9 +21,14 @@ pub fn result(
     let tables = [&comparison.first.table, &comparison.second.table];
     let [first, second] = ledger.files;
     let how = matched_by(tables, outcome);
+    // Most files are written alike, and then there is no such group to explain.
+    let rewritten = match ledger.rewritten {
+        0 => String::new(),
+        rows => format!("   {rows} written differently"),
+    };
     let mut text = format!(
         "{} ({})  {} ({})\n{how}\n\n\
-         {} changed   {} the same\n\
+         {} changed{rewritten}   {} the same\n\
          {} only in the first file   {} only in the second file\n",
         names[0],
         rows(first.rows),
@@ -45,6 +55,9 @@ pub fn result(
             &format!("Columns only in the {} file: {alone}", FILES[i]),
         );
     }
+    rewritten_columns(tables, outcome)
+        .iter()
+        .for_each(|column| line(&mut text, column));
     for renamed in &outcome.renamed {
         let [first, second] = names_of(tables, renamed.pair);
         let hint = format!(
@@ -59,7 +72,18 @@ pub fn result(
         line(&mut text, &hint);
     }
     if !outcome.differs() {
-        line(&mut text, "\nNo differences.");
+        let how = if ledger.rewritten > 0 {
+            " in the values, only in the way they are written"
+        } else {
+            ""
+        };
+        line(&mut text, &format!("\nNo differences{how}."));
+        if ledger.rewritten > 0 {
+            line(
+                &mut text,
+                &format!("To count these as differences too, add {EXACT}"),
+            );
+        }
     }
     let notes = notes(names, comparison, outcome, one_file);
     if !notes.is_empty() {
@@ -69,6 +93,31 @@ pub fn result(
             .for_each(|note| line(&mut text, &format!("  {note}")));
     }
     text
+}
+
+/// Which columns write the same values in another way, each with an example.
+fn rewritten_columns(tables: [&Table; 2], outcome: &Outcome) -> Vec<String> {
+    let all = &outcome.differences.rewritten;
+    let shown = all.iter().take(EXAMPLES).map(|column| {
+        let [name, _] = names_of(tables, column.pair);
+        let row = column.example as usize;
+        let partner = outcome.matches.partner(row).unwrap_or_default();
+        format!(
+            "'{}' has the same value written differently in {}, such as '{}' and '{}'",
+            visible(name),
+            rows(column.rows),
+            visible(tables[0].cell(column.pair.first, row)),
+            visible(tables[1].cell(column.pair.second, partner)),
+        )
+    });
+    let mut lines: Vec<String> = shown.collect();
+    if let Some(hidden) = all.len().checked_sub(EXAMPLES + 1) {
+        lines.push(format!(
+            "The same goes for {}",
+            count(hidden as u64 + 1, "more column", "more columns")
+        ));
+    }
+    lines
 }
 
 /// The plan, before any number that depends on it.
@@ -144,6 +193,8 @@ fn notes(
         .into_iter()
         .enumerate()
     {
+        let answered = super::unclear::answered(comparison, outcome, Side::BOTH[i]);
+        all.extend(answered.iter().map(|note| format!("{}: {note}", names[i])));
         let mut add = |note: String| all.push(format!("{}: {note}.", names[i]));
         layout(&file.layout).into_iter().for_each(&mut add);
         file.notes.iter().for_each(|n| add(note(n)));

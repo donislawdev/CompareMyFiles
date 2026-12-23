@@ -1,41 +1,10 @@
 //! What the program finds out itself, and how it says so. Whatever it offers to copy is run here.
 
-mod support;
-
-use std::path::Path;
-
-use support::{folder, refused, run_in};
+use crate::support::{folder, offered, refused, run_in, run_with};
 
 const MAY: &[u8] = b"No,Product code,Price\n1,A1,5\n2,B2,6\n3,C3,7\n4,D4,8\n";
 /// One product is new, so the numbers after it moved. The price has another name.
 const JUNE: &[u8] = b"No,Product code,Cost\n1,A1,5\n2,N9,1\n3,B2,6\n4,C3,7\n5,D4,9\n";
-
-/// The options after `add `, up to the end of the line, split the way a terminal does it.
-fn offered(said: &str) -> Vec<Vec<String>> {
-    let options = said.lines().filter_map(|line| line.split_once("add --"));
-    options
-        // Advice in general, with no name of a column.
-        .filter(|(_, rest)| !rest.starts_with("key with its name"))
-        .map(|(_, rest)| {
-            let mut words = vec![String::new()];
-            let mut quoted = false;
-            for sign in format!("--{rest}").chars() {
-                match sign {
-                    '"' => quoted = !quoted,
-                    ' ' if !quoted => words.push(String::new()),
-                    other => words.last_mut().expect("a word").push(other),
-                }
-            }
-            words
-        })
-        .collect()
-}
-
-fn run_with(folder: &Path, files: [&str; 2], more: &[Vec<String>]) -> support::Said {
-    let more = more.iter().flatten().map(String::as_str);
-    let args: Vec<&str> = files.into_iter().chain(more).collect();
-    run_in(folder, &args)
-}
 
 #[test]
 fn the_plan_is_said_and_can_be_confirmed() {

@@ -87,9 +87,11 @@ pub fn wrong_settings(
     let mut lines = Vec::new();
     // The names of the columns are shown once for each file, below everything that is wrong.
     let mut show = [false; 2];
+    let mut unclear = Vec::new();
     for problem in problems {
-        lines.push(wrong_setting(names, tables, problem));
+        lines.extend(wrong_setting(names, tables, problem));
         match problem {
+            PlanProblem::Unclear(one) => unclear.push(*one),
             PlanProblem::UnknownColumn { side, .. } | PlanProblem::UnclearColumn { side, .. } => {
                 show[side.index()] = true;
             }
@@ -99,6 +101,7 @@ pub fn wrong_settings(
             | PlanProblem::UnclearKey { .. } => {}
         }
     }
+    lines.extend(super::unclear::unclear(names, comparison, &unclear));
     for side in Side::BOTH
         .map(Side::index)
         .into_iter()
@@ -113,8 +116,14 @@ pub fn wrong_settings(
     lines.join("\n")
 }
 
-fn wrong_setting(names: &[String; 2], tables: [&Table; 2], problem: &PlanProblem) -> String {
-    match problem {
+/// Nothing for a question that is asked once for many columns.
+fn wrong_setting(
+    names: &[String; 2],
+    tables: [&Table; 2],
+    problem: &PlanProblem,
+) -> Option<String> {
+    let text = match problem {
+        PlanProblem::Unclear(_) => return None,
         PlanProblem::NoKey { best, renamed } => no_key(names, tables, *best, *renamed),
         PlanProblem::UnknownColumn { side, name } => {
             let i = side.index();
@@ -153,7 +162,8 @@ fn wrong_setting(names: &[String; 2], tables: [&Table; 2], problem: &PlanProblem
              gives one of them another partner. Use the other name of the column you mean.",
             visible(name)
         ),
-    }
+    };
+    Some(text)
 }
 
 /// Nothing is guessed here. What the program noticed is said with the option that confirms it.

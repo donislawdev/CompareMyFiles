@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::{Cells, Column, Lines, Note, ReadProblem};
+use crate::{Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
 
 /// The first row with a value is the header. Choosing another one will not read the file again,
 /// because the cells stay as they are.
@@ -60,6 +60,23 @@ impl Table {
     #[must_use]
     pub fn line(&self, row: usize) -> u32 {
         self.cells.line(row + HEADER_ROWS)
+    }
+}
+
+/// One column of both files.
+#[derive(Clone, Copy)]
+pub struct PairedColumn<'a> {
+    pub tables: [&'a Table; 2],
+    pub pair: ColumnPair,
+}
+
+impl<'a> PairedColumn<'a> {
+    pub fn rows(self, side: Side) -> usize {
+        self.tables[side.index()].rows()
+    }
+
+    pub fn cell(self, side: Side, row: usize) -> &'a str {
+        self.tables[side.index()].cell(self.pair.of(side), row)
     }
 }
 

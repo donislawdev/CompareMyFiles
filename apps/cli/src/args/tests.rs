@@ -1,4 +1,5 @@
 use super::*;
+use compare_engine::{DateOrder, DecimalSign, Notation};
 use proptest::prelude::*;
 
 fn ask(args: &[&str]) -> Result<Request, Vec<Mistake>> {
@@ -85,6 +86,31 @@ fn how_the_files_are_written() {
 }
 
 #[test]
+fn how_numbers_and_dates_are_written() {
+    let notation = |args: &[&str]| match ask(&[&["a", "b"], args].concat()) {
+        Ok(Request::Compare { spec, .. }) => Ok(spec.notation),
+        Ok(other) => panic!("{other:?}"),
+        Err(mistakes) => Err(mistakes),
+    };
+    let args = ["--decimal=comma", "--dates", "second=month-first"];
+    let expected = Notation {
+        exact: false,
+        decimal: [Some(DecimalSign::Comma); 2],
+        dates: [None, Some(DateOrder::MonthFirst)],
+    };
+    assert_eq!(notation(&args), Ok(expected));
+    let exact = Notation {
+        exact: true,
+        ..Notation::default()
+    };
+    assert_eq!(notation(&[EXACT]), Ok(exact));
+    // `--exact` does not read numbers and dates, so nobody can mean both.
+    let both = |option| Mistake::NotWithExact { option };
+    let args = [&[EXACT][..], &args].concat();
+    assert_eq!(notation(&args), Err(vec![both(DECIMAL), both(DATES)]));
+}
+
+#[test]
 fn one_column_with_two_names() {
     let args = [
         "--same-column",
@@ -166,7 +192,8 @@ proptest! {
         prop_oneof![
             Just("--key".to_owned()), Just("--key=".to_owned()), Just("--".to_owned()),
             Just("-V".to_owned()), Just("check".to_owned()), ".{0,8}", "-.{0,8}",
-            Just("--same-column".to_owned()),
+            Just("--same-column".to_owned()), Just("--exact".to_owned()),
+            Just("--decimal=point".to_owned()), Just("--dates=second=day-first".to_owned()),
         ],
         0..9,
     )) {
@@ -174,7 +201,7 @@ proptest! {
             // Nothing the person wrote may get lost.
             Ok(Request::Compare { files, spec, .. }) => {
                 let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
-                let options = ["--key", SAME_COLUMN];
+                let options = ["--key", SAME_COLUMN, EXACT, "--decimal=point", "--dates=second=day-first"];
                 let marks = args[..end].iter().filter(|a| options.contains(&a.as_str())).count()
                     + usize::from(end < args.len());
                 prop_assert_eq!(words(&files, &spec) + marks, args.len());

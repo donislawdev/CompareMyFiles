@@ -47,3 +47,30 @@ pub fn refused(folder: &Path, code: i32, args: &[&str]) -> String {
     assert_eq!((said.code, said.out.as_str()), (code, ""), "{}", said.err);
     said.err
 }
+
+/// The options after `add `, up to the end of the line, split the way a terminal does it.
+pub fn offered(said: &str) -> Vec<Vec<String>> {
+    let options = said.lines().filter_map(|line| line.split_once("add --"));
+    options
+        // Advice in general, with no name of a column.
+        .filter(|(_, rest)| !rest.starts_with("key with its name"))
+        .map(|(_, rest)| {
+            let mut words = vec![String::new()];
+            let mut quoted = false;
+            for sign in format!("--{rest}").chars() {
+                match sign {
+                    '"' => quoted = !quoted,
+                    ' ' if !quoted => words.push(String::new()),
+                    other => words.last_mut().expect("a word").push(other),
+                }
+            }
+            words
+        })
+        .collect()
+}
+
+pub fn run_with(folder: &Path, files: [&str; 2], more: &[Vec<String>]) -> Said {
+    let more = more.iter().flatten().map(String::as_str);
+    let args: Vec<&str> = files.into_iter().chain(more).collect();
+    run_in(folder, &args)
+}

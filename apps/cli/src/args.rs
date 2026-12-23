@@ -38,6 +38,8 @@ pub enum Mistake {
     WrongValue { option: &'static str, given: String },
     /// Two answers about the same file.
     Twice { option: &'static str },
+    /// An answer about numbers or dates next to `--exact`, which does not read them.
+    NotWithExact { option: &'static str },
     /// `--version` or `--license` next to files or their settings.
     NotAlone { option: &'static str },
     /// A word kept for a command of a later version.
@@ -50,19 +52,25 @@ pub const KEY: &str = "--key";
 pub const SAME_COLUMN: &str = "--same-column";
 pub const SEPARATOR: &str = "--separator";
 pub const ENCODING: &str = "--encoding";
+pub const DECIMAL: &str = "--decimal";
+pub const DATES: &str = "--dates";
+pub const EXACT: &str = "--exact";
 const VERSION: &str = "--version";
 const LICENSE: &str = "--license";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 7] = [
+pub const OPTIONS: [&str; 10] = [
     KEY,
     SAME_COLUMN,
+    EXACT,
+    DECIMAL,
+    DATES,
     SEPARATOR,
     ENCODING,
     "--help",
     VERSION,
     LICENSE,
 ];
-const WITH_VALUE: [&str; 3] = [KEY, SEPARATOR, ENCODING];
+const WITH_VALUE: [&str; 5] = [KEY, DECIMAL, DATES, SEPARATOR, ENCODING];
 /// Words that will be commands. They are taken from the first version on, so that a script
 /// comparing a file with such a name does not change its meaning later.
 const RESERVED: [&str; 3] = ["add-columns", "check", "chars"];
@@ -88,6 +96,7 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         && seen.spec == CompareSpec::default()
         && seen.inputs == [InputSpec::default(); 2];
     let mut mistakes = seen.mistakes;
+    mistakes.extend(input::not_with_exact(&seen.spec.notation));
     if seen.help && mistakes.is_empty() {
         return Ok(Request::Help);
     }
@@ -160,6 +169,7 @@ impl Seen {
             }
             match &*text {
                 "--help" | "-h" => seen.help = true,
+                EXACT => seen.spec.notation.exact = true,
                 VERSION | "-V" => seen.alone = Some(VERSION),
                 LICENSE => seen.alone = Some(LICENSE),
                 // What follows is a file, also when its name starts with a hyphen.
@@ -180,7 +190,10 @@ impl Seen {
                 self.spec.key.push(name);
                 Ok(())
             }
-            Ok(value) => input::set(&mut self.inputs, option, &value),
+            Ok(value) => {
+                let notation = &mut self.spec.notation;
+                input::set(&mut self.inputs, notation, option, &value)
+            }
             Err(given) => Err(Mistake::NotText {
                 option,
                 given: given.to_string_lossy().into_owned(),
