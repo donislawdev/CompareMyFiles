@@ -30,6 +30,11 @@ jobs:
       # rustup is on every runner and reads the version from rust-toolchain.toml.
       - name: Install the pinned Rust
         run: rustup toolchain install
+      # Keeps the compiled libraries, never our own code. Without it each run compiles hundreds of
+      # them again. Only main writes it, so a pull request cannot push out what the others use.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # https://v2.tauri.app/start/prerequisites/
       - name: Install the libraries of the window
         if: runner.os == 'Linux'
@@ -47,10 +52,6 @@ jobs:
       - run: npm run build:window
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # In a test, and so in all of crates/guards, stopping at once is the point. A program has to
-      # handle the error.
-      - name: The programs do not stop on an error
-        run: cargo clippy --locked --workspace --exclude guards --lib --bins -- -D clippy::unwrap_used -D clippy::panic -D clippy::exit
       - run: cargo test --locked --workspace
       - run: npm run window:build
       - run: cargo build --locked --release -p compare-my-files

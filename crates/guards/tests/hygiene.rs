@@ -305,10 +305,9 @@ fn a_file_with_only_tests_is_called_tests() {
 // Checks
 
 /// The commands that make the rules above and the ones of the tools more than a wish.
-const CHECKS: [&str; 10] = [
+const CHECKS: [&str; 9] = [
     "cargo fmt --all --check",
     "cargo clippy --locked --workspace --all-targets -- -D warnings",
-    "-D clippy::unwrap_used -D clippy::panic -D clippy::exit",
     "cargo test --locked --workspace",
     "npm run check",
     "check licenses bans sources",
@@ -335,6 +334,15 @@ fn every_check_still_runs() {
     assert_eq!(checks_missing(&workflow), Vec::<&str>::new());
     let off = workflow.replace("- run: cargo fmt", "# - run: cargo fmt");
     assert_eq!(checks_missing(&off), ["cargo fmt --all --check"]);
+    let cargo: toml::Table = toml::from_str(&read("Cargo.toml")).expect("TOML");
+    for lint in ["unwrap_used", "panic", "exit"] {
+        let level = &cargo["workspace"]["lints"]["clippy"][lint];
+        assert_eq!(
+            level.as_str(),
+            Some("warn"),
+            "a program may stop on an error: {lint}"
+        );
+    }
     let scripts: serde_json::Value = serde_json::from_str(&read("package.json")).expect("JSON");
     let check = scripts["scripts"]["check"].as_str().expect("a script");
     for part in ["format:check", "lint", "types", "npm test"] {
