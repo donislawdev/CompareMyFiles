@@ -1,0 +1,86 @@
+version: 2
+
+# Proposes new versions once a week, small ones together, so that one run of the checks answers
+# for all of them. A new major version of a library comes alone, because it may need work.
+#
+# Nothing younger than a week is proposed: a broken or a stolen release is usually found within
+# days. A version that fixes a known vulnerability does not wait.
+updates:
+  # The window needs the same version of Tauri here and in package.json. When a change of only
+  # one of them turns red, take the two together.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      small:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      small:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      all:
+        patterns: ["*"]
+
+  # typos and zizmor
+  - package-ecosystem: pip
+    directory: /ci
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      all:
+        patterns: ["*"]
+
+  # Semgrep, OSV-Scanner and actionlint
+  - package-ecosystem: docker
+    directory: /ci/scanners
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      all:
+        patterns: ["*"]
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build

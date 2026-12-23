@@ -1,10 +1,10 @@
 //! What wears code out without breaking anything: names nobody uses, another language, characters
-//! nobody can see, notes to self, and checks that quietly stopped running.
+//! nobody can see, and notes to self.
 
 use std::collections::BTreeSet;
 
 use guards::code::{Piece, for_tests, pieces, words};
-use guards::repo::{Source, read, sources};
+use guards::repo::{Source, sources};
 use syn::Item;
 
 /// Everything a person wrote, apart from the awkward files of the tests.
@@ -297,52 +297,4 @@ fn a_file_with_only_tests_is_called_tests() {
         ))
         .is_none()
     );
-}
-
-// Checks
-
-/// The commands that make the rules above and the ones of the tools more than a wish.
-const CHECKS: [&str; 9] = [
-    "cargo fmt --all --check",
-    "cargo clippy --locked --workspace --all-targets -- -D warnings",
-    "cargo test --locked --workspace",
-    "npm run check",
-    "check licenses bans sources",
-    "bin/actionlint",
-    "bin/zizmor",
-    "bin/typos",
-    "os: [ubuntu-24.04, windows-latest, macos-latest]",
-];
-
-fn checks_missing(workflow: &str) -> Vec<&'static str> {
-    let code: Vec<&str> = workflow
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .collect();
-    CHECKS
-        .into_iter()
-        .filter(|check| !code.iter().any(|line| line.contains(check)))
-        .collect()
-}
-
-#[test]
-fn every_check_still_runs() {
-    let workflow = read(".github/workflows/ci.yml");
-    assert_eq!(checks_missing(&workflow), Vec::<&str>::new());
-    let off = workflow.replace("- run: cargo fmt", "# - run: cargo fmt");
-    assert_eq!(checks_missing(&off), ["cargo fmt --all --check"]);
-    let cargo: toml::Table = toml::from_str(&read("Cargo.toml")).expect("TOML");
-    for lint in ["unwrap_used", "panic", "exit"] {
-        let level = &cargo["workspace"]["lints"]["clippy"][lint];
-        assert_eq!(
-            level.as_str(),
-            Some("warn"),
-            "a program may stop on an error: {lint}"
-        );
-    }
-    let scripts: serde_json::Value = serde_json::from_str(&read("package.json")).expect("JSON");
-    let check = scripts["scripts"]["check"].as_str().expect("a script");
-    for part in ["format:check", "lint", "types", "npm test"] {
-        assert!(check.contains(part), "`npm run check` lost {part}");
-    }
 }

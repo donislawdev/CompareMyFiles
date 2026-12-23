@@ -1,0 +1,66 @@
+name: Security
+
+# What a change brings in: code of a shape known to be dangerous, and packages with a known
+# vulnerability. GitHub runs CodeQL beside this one, from the settings of the repository.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The rules of Semgrep are fetched when it runs, so they change with no change here.
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The public rules, with no account, so a pull request from a fork gets the same answer. The
+  # scan runs here, and neither the code nor a report of the run is sent anywhere.
+  #
+  # The rule left out warns about every program that reads its arguments, because the first of
+  # them can lie about where the program is. Ours skips that one.
+  semgrep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SCAN: >-
+        semgrep scan --oss-only --metrics off --disable-version-check --error
+        --config p/default --config p/rust --config p/typescript --config p/react
+        --config p/github-actions
+        --exclude-rule rust.lang.security.args-os.args-os
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A scan that fetched no rules is green too, so the same scan first has to stop this file.
+      - name: A planted file is stopped
+        run: |
+          printf 'import subprocess\n\ndef run(command):\n    subprocess.call(command, shell=True)\n' > ci/planted.py
+          code=0
+          # shellcheck disable=SC2086
+          bash ci/scanners/run.sh semgrep $SCAN ci/planted.py || code=$?
+          rm ci/planted.py
+          test "$code" -eq 1
+      - name: Scan
+        run: |
+          # shellcheck disable=SC2086
+          bash ci/scanners/run.sh semgrep $SCAN .
+
+  # GitHub answers this for the two ends of a pull request, so a push has nothing to ask.
+  # Licences are decided by deny.toml, because this action lets one it could not read pass.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          license-check: false
+          comment-summary-in-pr: never

@@ -57,6 +57,11 @@ match_wildcard_for_single_variants = "warn"
 allow_attributes_without_reason = "warn"
 undocumented_unsafe_blocks = "warn"
 
+# Nobody steps through the code of a library here. Without its debug information the tests build
+# faster and take a third less space.
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -1,0 +1,87 @@
+name: Known vulnerabilities
+
+# Asks about every package in the lock files, when one of those changes and once a week. An
+# advisory is published with no change here, so asking on each commit would turn an unrelated
+# one red. For the same reason this must not become a check that a merge waits for: a change
+# that touches no lock file never starts it.
+on:
+  push:
+    branches: [main]
+    paths: &watched
+      - Cargo.lock
+      - package-lock.json
+      - ci/lint-requirements.txt
+      - ci/scanners/**
+      - deny.toml
+      - .github/workflows/vulnerabilities.yml
+  pull_request:
+    paths: *watched
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vulnerabilities-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  osv-scanner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # to file what it finds under Security
+    env:
+      # Named one by one, because a file the scanner cannot read is then an error. With
+      # --no-resolve it keeps to the versions written there and does not guess at others.
+      SCAN: >-
+        scan source --no-resolve
+        --lockfile Cargo.lock
+        --lockfile package-lock.json
+        --lockfile requirements.txt:ci/lint-requirements.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # smallvec 1.6.0 has a buffer overflow known since 2021.
+      - name: A planted vulnerability is found
+        run: |
+          mkdir ci/planted
+          printf 'version = 3\n\n[[package]]\nname = "smallvec"\nversion = "1.6.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' > ci/planted/Cargo.lock
+          code=0
+          bash ci/scanners/run.sh osv-scanner scan source --no-resolve --lockfile ci/planted/Cargo.lock || code=$?
+          rm -r ci/planted
+          test "$code" -eq 1
+      - name: Every package in the lock files
+        run: |
+          # shellcheck disable=SC2086
+          bash ci/scanners/run.sh osv-scanner $SCAN
+      # Also after a red answer, which is when there is something to file. A pull request from
+      # a fork may not write there.
+      - name: Write the findings down
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          code=0
+          # shellcheck disable=SC2086
+          bash ci/scanners/run.sh osv-scanner $SCAN --format sarif > "$RUNNER_TEMP/osv.sarif" || code=$?
+          test "$code" -le 1
+      - name: File them under Security
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/osv.sarif
+          category: osv-scanner
+
+  # The RustSec database once more, and the only one that knows a version its author withdrew.
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories
+          arguments: --workspace --all-features

@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
 permissions:
   contents: read
 # A newer push to a pull request ends the run of the older one, whose answer nobody needs.
@@ -30,11 +33,23 @@ jobs:
       # rustup is on every runner and reads the version from rust-toolchain.toml.
       - name: Install the pinned Rust
         run: rustup toolchain install
+      # A change waits for this run, so it builds the released programs without optimising them.
+      # Everything they are made of is still compiled and linked the way it is for a release. The
+      # weekly run, and one started by hand, take the settings of Cargo.toml as they are.
+      - name: Build faster than a release
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          {
+            echo CARGO_PROFILE_RELEASE_LTO=off
+            echo CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+            echo CARGO_PROFILE_RELEASE_OPT_LEVEL=0
+          } >> "$GITHUB_ENV"
       # Keeps the compiled libraries, never our own code. Without it each run compiles hundreds of
-      # them again. Only main writes it, so a pull request cannot push out what the others use.
+      # them again. Only a push to main writes it, so nothing else can push out what the others use.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'push' }}
       # https://v2.tauri.app/start/prerequisites/
       - name: Install the libraries of the window
         if: runner.os == 'Linux'
@@ -58,9 +73,8 @@ jobs:
       - run: ./target/release/compare-my-files --version
         shell: bash
 
-  # Licences, and the promise that nothing in the programs talks to the network. New
-  # vulnerabilities are not asked about here, because the answer changes without a change in
-  # this repository and would turn every commit red at once.
+  # Licences, and the promise that nothing in the programs talks to the network. Known
+  # vulnerabilities are asked about in vulnerabilities.yml.
   dependencies:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -88,9 +102,7 @@ jobs:
             --require-hashes --only-binary :all: --requirement ci/lint-requirements.txt
       - name: Workflows are valid
         if: ${{ !cancelled() }}
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          "$(go env GOPATH)/bin/actionlint" -color
+        run: bash ci/scanners/run.sh actionlint -color
       - name: Workflows are safe
         if: ${{ !cancelled() }}
         env:
