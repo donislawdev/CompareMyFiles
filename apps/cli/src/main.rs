@@ -58,7 +58,10 @@ fn answer(text: &str, code: u8) -> u8 {
     }
 }
 
-/// Writes to standard error. When even that is closed, the exit code still tells the truth.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "when even standard error is closed, the exit code still tells the truth"
+)]
 fn complain(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }

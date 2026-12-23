@@ -47,9 +47,10 @@ jobs:
       - run: npm run build:window
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # In a test, stopping at once is the point. A program has to handle the error.
+      # In a test, and so in all of crates/guards, stopping at once is the point. A program has to
+      # handle the error.
       - name: The programs do not stop on an error
-        run: cargo clippy --locked --workspace --lib --bins -- -D clippy::unwrap_used -D clippy::panic -D clippy::exit
+        run: cargo clippy --locked --workspace --exclude guards --lib --bins -- -D clippy::unwrap_used -D clippy::panic -D clippy::exit
       - run: cargo test --locked --workspace
       - run: npm run window:build
       - run: cargo build --locked --release -p compare-my-files

@@ -11,6 +11,7 @@ publish.workspace = true
 compare-engine.workspace = true
 
 [dev-dependencies]
+object = { version = "=0.41.1", default-features = false, features = ["read", "std"] }
 proptest.workspace = true
 
 [lints]

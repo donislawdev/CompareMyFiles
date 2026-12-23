@@ -74,11 +74,13 @@ fn a_file_larger_than_one_step_is_read_whole() {
 }
 
 type Row = (String, String);
+/// How many rows have a value, in the first and in the second file.
+type Counts<'a> = BTreeMap<&'a str, [u64; 2]>;
 
 /// The sums, counted in the plainest way: for each key, as many identical rows as both files
 /// have, and as many pairs as the file with fewer such rows allows.
 fn expected(first: &[Row], second: &[Row]) -> (u64, u64) {
-    let mut keys: BTreeMap<&str, BTreeMap<&str, [u64; 2]>> = BTreeMap::new();
+    let mut keys: BTreeMap<&str, Counts> = BTreeMap::new();
     for (side, rows) in [first, second].into_iter().enumerate() {
         for (key, value) in rows.iter().filter(|(key, _)| !key.is_empty()) {
             keys.entry(key).or_default().entry(value).or_default()[side] += 1;
@@ -91,7 +93,7 @@ fn expected(first: &[Row], second: &[Row]) -> (u64, u64) {
         .copied()
         .map(smaller)
         .sum();
-    let rows_of = |values: &BTreeMap<&str, [u64; 2]>| {
+    let rows_of = |values: &Counts| {
         values
             .values()
             .fold([0, 0], |[a, b], [c, d]| [a + c, b + d])

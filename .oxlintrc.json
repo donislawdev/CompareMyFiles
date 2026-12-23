@@ -1,10 +1,20 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "react", "jsx-a11y", "promise", "oxc", "unicorn"],
+  "plugins": ["typescript", "react", "jsx-a11y", "promise", "oxc", "unicorn", "import"],
   "categories": { "correctness": "error" },
   "options": { "typeAware": true },
   "ignorePatterns": ["apps/ui/src/engine/pkg", "apps/ui/dist"],
   "rules": {
+    "complexity": ["error", 12],
+    "max-depth": ["error", 4],
+    "max-lines-per-function": [
+      "error",
+      { "max": 80, "skipBlankLines": true, "skipComments": true }
+    ],
+    "max-nested-callbacks": ["error", 4],
+    "max-params": ["error", 4],
+    "import/no-cycle": "error",
+    "no-console": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/switch-exhaustiveness-check": "error",

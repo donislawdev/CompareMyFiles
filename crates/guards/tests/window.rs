@@ -1,7 +1,6 @@
 //! What the window may do, read from its real settings.
 
-use std::path::Path;
-
+use guards::repo;
 use serde_json::Value;
 
 /// On its own, WebView2 asks an address of Microsoft for settings at every start (measured
@@ -10,10 +9,7 @@ use serde_json::Value;
 const NO_ADDRESSES: &str = r#"--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1""#;
 
 fn read(name: &str) -> Value {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop")
-        .join(name);
-    let text = std::fs::read_to_string(file).expect("the file is there");
+    let text = repo::read(&format!("apps/desktop/{name}"));
     serde_json::from_str(&text).expect("the file is JSON")
 }
 

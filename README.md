@@ -57,10 +57,23 @@ cargo test --workspace
 | `crates/formats` | reading files into tables |
 | `crates/report` | writing a result as a report or a table |
 | `crates/engine` | the one contract the window, the page and the command line use |
-| `crates/guards` | tests that hold the shape of the repository |
+| `crates/guards` | tests that keep the code readable and the promises below true |
 | `apps/cli`, `apps/desktop`, `apps/web` | the command line, the window, the engine for the page |
 | `apps/ui` | the interface of the window and the page |
 | `tests/files` | awkward and damaged files the readers are tested on, all of them made up |
+
+## Keeping the code readable
+
+This program is meant to be looked after for many years, so the rules for its code are checked and not
+only agreed on. `crates/guards` refuses:
+
+- a file or a type that has grown too big, and code that was copied instead of shared,
+- modules that use each other in a circle, and crates that use a layer above them,
+- public code nobody uses, notes such as "to do", and anything that is not in English,
+- a new library, or a new way to the disk, the network or another program, that nobody wrote down.
+
+The limits for a single function are in `clippy.toml` and `.oxlintrc.json`. A limit is not raised to
+let a change in. The code is split instead.
 
 ## Security
 

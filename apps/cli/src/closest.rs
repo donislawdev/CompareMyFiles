@@ -46,7 +46,7 @@ mod tests {
         assert_eq!(closest("Prce", known), Some("Price"));
         assert_eq!(closest("product  nmae", known), Some("Product name"));
         assert_eq!(closest("prdct nam", known), None);
-        assert_eq!(closest("Produkt nam", known), Some("Product name"));
+        assert_eq!(closest("Products nam", known), Some("Product name"));
         assert_eq!(closest("Ix", known), None);
         assert_eq!(closest("", known), None);
     }

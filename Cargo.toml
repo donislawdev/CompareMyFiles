@@ -26,6 +26,10 @@ unused_must_use = "deny"
 too_many_lines = "warn"
 cognitive_complexity = "warn"
 excessive_nesting = "warn"
+too_many_arguments = "warn"
+type_complexity = "warn"
+struct_excessive_bools = "warn"
+fn_params_excessive_bools = "warn"
 # Left behind by accident.
 dbg_macro = "warn"
 todo = "warn"
@@ -36,8 +40,12 @@ cast_possible_wrap = "warn"
 cast_sign_loss = "warn"
 # An error dropped in a way that looks like a mistake.
 unused_result_ok = "warn"
+let_underscore_must_use = "warn"
 collection_is_never_read = "warn"
 path_buf_push_overwrite = "warn"
+# They stop the program when nobody reads its output any more, as in `| head`.
+print_stdout = "warn"
+print_stderr = "warn"
 # A lock held for longer than it looks, which is how a window stops answering.
 significant_drop_in_scrutinee = "warn"
 # `_ =>` where one variant is left, so a variant added later is handled by nobody.

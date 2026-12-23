@@ -1,30 +1,72 @@
 //! Which crate may use which, checked on what cargo itself reports.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
 use std::process::Command;
 
+use guards::repo::{read, root};
 use serde_json::Value;
 
-/// Each of our crates with the crates of ours it may use. A new crate has to be added here,
-/// which is the moment to decide where it belongs.
-const ALLOWED: &[(&str, &[&str])] = &[
-    ("compare-core", &[]),
-    ("compare-formats", &["compare-core"]),
-    ("compare-report", &["compare-core"]),
-    (
-        "compare-engine",
-        &["compare-core", "compare-formats", "compare-report"],
-    ),
-    ("compare-my-files", &["compare-engine"]),
-    ("compare-desktop", &["compare-engine"]),
-    ("compare-web", &["compare-engine"]),
-    ("build-web", &[]),
-    ("guards", &[]),
+struct Place {
+    name: &'static str,
+    /// Crates of ours it may use.
+    may_use: &'static [&'static str],
+    /// Libraries it is made of, apart from those only its tests use.
+    libraries: &'static [&'static str],
+}
+
+/// A new crate has to be added here, which is the moment to decide where it belongs. So has a new
+/// library, which is the moment to ask what else it does, who keeps it up and whether it works on
+/// the page.
+const PLACES: [Place; 9] = [
+    Place {
+        name: "compare-core",
+        may_use: &[],
+        libraries: &["foldhash", "hashbrown"],
+    },
+    Place {
+        name: "compare-formats",
+        may_use: &["compare-core"],
+        libraries: &["memchr"],
+    },
+    Place {
+        name: "compare-report",
+        may_use: &["compare-core"],
+        libraries: &[],
+    },
+    Place {
+        name: "compare-engine",
+        may_use: &["compare-core", "compare-formats", "compare-report"],
+        libraries: &[],
+    },
+    Place {
+        name: "compare-my-files",
+        may_use: &["compare-engine"],
+        libraries: &[],
+    },
+    Place {
+        name: "compare-desktop",
+        may_use: &["compare-engine"],
+        libraries: &["tauri", "tauri-build"],
+    },
+    Place {
+        name: "compare-web",
+        may_use: &["compare-engine"],
+        libraries: &["wasm-bindgen"],
+    },
+    Place {
+        name: "build-web",
+        may_use: &[],
+        libraries: &["wasm-bindgen-cli-support"],
+    },
+    Place {
+        name: "guards",
+        may_use: &[],
+        libraries: &["proc-macro2", "quote", "syn"],
+    },
 ];
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+/// The same for the interface.
+const INTERFACE: [&str; 3] = ["@tauri-apps/api", "react", "react-dom"];
 
 fn packages() -> Vec<Value> {
     let answer = Command::new(env!("CARGO"))
@@ -50,19 +92,26 @@ fn problems(packages: &[Value]) -> Vec<String> {
     let mut found = Vec::new();
     for package in packages {
         let user = name(package);
-        let Some((_, allowed)) = ALLOWED.iter().find(|(n, _)| *n == user) else {
+        let Some(place) = PLACES.iter().find(|place| place.name == user) else {
             found.push(format!("{user} has no place in the layers"));
             continue;
         };
-        for used in package["dependencies"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(name)
-        {
-            if ours.contains(&used) && !allowed.contains(&used.as_str()) {
-                found.push(format!("{user} must not use {used}"));
+        let mut libraries = BTreeSet::new();
+        for dependency in package["dependencies"].as_array().into_iter().flatten() {
+            let used = name(dependency);
+            if ours.contains(&used) {
+                if !place.may_use.contains(&used.as_str()) {
+                    found.push(format!("{user} must not use {used}"));
+                }
+            } else if dependency["kind"] != "dev" {
+                libraries.insert(used);
             }
+        }
+        if !libraries.iter().eq(place.libraries) {
+            let written = place.libraries;
+            found.push(format!(
+                "{user} is made of {libraries:?} and not of {written:?}"
+            ));
         }
     }
     found
@@ -73,7 +122,7 @@ fn every_crate_uses_only_the_layers_below_it() {
     let real = packages();
     assert_eq!(
         real.len(),
-        ALLOWED.len(),
+        PLACES.len(),
         "a crate is missing from the list or from the workspace"
     );
     assert_eq!(problems(&real), Vec::<String>::new());
@@ -86,15 +135,27 @@ fn the_check_sees_a_wrong_direction_and_an_unknown_crate() {
         .iter_mut()
         .find(|p| p["name"] == "compare-core")
         .expect("the core");
-    core["dependencies"] = serde_json::json!([{ "name": "compare-engine" }]);
+    core["dependencies"] = serde_json::json!([
+        { "name": "compare-engine", "kind": null },
+        { "name": "left-pad", "kind": null },
+        { "name": "proptest", "kind": "dev" },
+    ]);
     broken.push(serde_json::json!({ "name": "stray", "dependencies": [] }));
     assert_eq!(
         problems(&broken),
         [
             "compare-core must not use compare-engine",
+            r#"compare-core is made of {"left-pad"} and not of ["foldhash", "hashbrown"]"#,
             "stray has no place in the layers"
         ]
     );
+}
+
+#[test]
+fn the_interface_is_made_of_known_libraries() {
+    let all: Value = serde_json::from_str(&read("package.json")).expect("JSON");
+    let used = all["dependencies"].as_object().expect("libraries").keys();
+    assert_eq!(used.collect::<Vec<_>>(), INTERFACE);
 }
 
 #[test]

@@ -23,11 +23,13 @@ This is a one-person project. Reports are read and answered, but an answer may t
 
 - **It sends nothing.** There is no telemetry, no update check and no account. The page downloads its
   own files when you open it and nothing after that, and its rules forbid the browser to contact any
-  other address. `deny.toml` keeps libraries that talk to the network out of the programs.
+  other address. `deny.toml` keeps libraries that talk to the network out of the programs, and a test
+  looks into the built command line to see that it has no way to open a connection.
 - **On Windows it also stops WebView2.** That is the part of Windows the window is drawn with, and on its
   own it asks a Microsoft address for settings at every start. Compare My Files starts it in a way that
   leaves it unable to find any address. Windows updates WebView2 by itself, apart from this program.
-- **It never changes the files you compare.** They are opened for reading only.
+- **It never changes the files you compare.** They are opened for reading only. Every use of the disk is
+  written down in `crates/guards/tests/reach.rs`, and a test refuses any other.
 - **The window loads only its own files.** It may not open a page from the web, read files on its own
   or run other programs.
 

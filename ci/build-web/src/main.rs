@@ -4,6 +4,7 @@
 //! of the library. Here both come from Cargo.lock, so they cannot drift apart.
 
 use std::error::Error;
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
@@ -40,6 +41,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         .omit_default_module_path(false)
         .typescript(true)
         .generate(&out)?;
-    println!("engine for the page: {}", out.display());
+    writeln!(std::io::stdout(), "engine for the page: {}", out.display())?;
     Ok(())
 }
