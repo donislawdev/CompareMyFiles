@@ -1,0 +1,7 @@
+* text=auto eol=lf
+LICENSE -text
+# Test files are read byte by byte. A changed line ending would change what they test.
+/tests/files/** -text -diff -whitespace
+*.png binary
+*.ico binary
+*.icns binary

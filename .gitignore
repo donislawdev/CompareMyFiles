@@ -1,0 +1,49 @@
+# This folder also holds private notes, so the rule is turned around: everything
+# is ignored, and only what belongs to the repository is named below. A new file
+# in the main folder stays private until somebody adds it here on purpose.
+/*
+
+!/.cargo/
+!/.gitattributes
+!/.github/
+!/.gitignore
+!/.oxlintrc.json
+!/.prettierrc.json
+!/apps/
+!/ci/
+!/crates/
+!/tests/
+!/Cargo.lock
+!/Cargo.toml
+!/CHANGELOG.md
+!/LICENSE
+!/README.md
+!/SECURITY.md
+!/_typos.toml
+!/clippy.toml
+!/deny.toml
+!/package-lock.json
+!/package.json
+!/rust-toolchain.toml
+
+# Built or downloaded, inside the folders named above
+target/
+node_modules/
+dist/
+gen/
+pkg/
+__pycache__/
+
+# Local state and secrets, wherever they appear
+.env
+.env.*
+*.pem
+*.key
+.claude/
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
