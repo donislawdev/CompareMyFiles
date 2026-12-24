@@ -202,20 +202,11 @@ fn a_long_number_that_lost_its_end_is_named() {
 
 #[test]
 fn a_text_is_cut_off_only_where_all_texts_end() {
-    let long = ["A longer name", "Another name", "Short"];
-    assert_eq!(
-        causes(&long, &["A longe", "Another", "Short"]),
-        "x2 CutOff>"
-    );
+    let long = ["Sunflower", "Tea pot", "Owl"];
+    assert_eq!(causes(&long, &["Sun", "Tea", "Owl"]), "x2 CutOff>");
     // Once is a chance, and so is a length that a longer text has as well.
-    assert_eq!(
-        causes(&long, &["A longe", "Another name", "Short"]),
-        "x1 Other"
-    );
-    assert_eq!(
-        causes(&long, &["A longe", "Another", "Not so short"]),
-        "x3 Other"
-    );
+    assert_eq!(causes(&long, &["Sun", "Tea pot", "Owl"]), "x1 Other");
+    assert_eq!(causes(&long, &["Sun", "Tea", "Not so short"]), "x3 Other");
     assert_eq!(
         causes(&["Anna Maria", "Ewa Anna"], &["Anna", "Ewa"]),
         "x2 Other"
