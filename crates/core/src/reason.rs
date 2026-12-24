@@ -164,6 +164,18 @@ impl Reasons {
         self.shown[0].or(self.shown[1])
     }
 
+    /// Whether every reason is one of these.
+    pub(crate) fn is_only(self, set: ReasonSet) -> bool {
+        self.all().and(set) == self.all()
+    }
+
+    pub(crate) const fn or(self, other: Self) -> Self {
+        let [first, second] = self.shown;
+        Self {
+            shown: [first.or(other.shown[0]), second.or(other.shown[1])],
+        }
+    }
+
     /// Each reason, and whether it shows in the first and in the second file.
     pub fn iter(self) -> impl Iterator<Item = (Reason, [bool; 2])> {
         let shown = move |reason| (reason, self.shown.map(|set| set.has(reason)));

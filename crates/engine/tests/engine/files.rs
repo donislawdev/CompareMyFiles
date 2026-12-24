@@ -4,9 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use compare_engine::{
-    CompareSpec, File, InputSpec, Kind, Lines, Note, PlanProblem, ReadProblem, Stop,
-};
+use compare_engine::{CompareSpec, File, InputSpec, Kind, Lines, Note, PlanProblem, ReadProblem};
 
 use crate::support;
 
@@ -169,12 +167,11 @@ fn any_two_files_get_a_plan_or_a_question() {
             let comparison = support::both([first, second], InputSpec::default());
             match support::finish(&comparison, &CompareSpec::default()) {
                 Ok(_) => plans += 1,
-                Err(Stop::Settings(problems)) => {
+                Err(problems) => {
                     let asked = matches!(problems[..], [PlanProblem::NoKey { .. }]);
                     assert!(asked, "{problems:?}");
                     questions += 1;
                 }
-                Err(Stop::Unbalanced(sums)) => panic!("{sums:?}"),
             }
         }
     }

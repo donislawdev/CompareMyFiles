@@ -8,7 +8,7 @@ use core::mem;
 
 use crate::habit::Question;
 use crate::judge::Judge;
-use crate::matching::KeyWays;
+use crate::likeness::ColumnWays;
 use crate::sample::hash;
 use crate::table::PairedColumn;
 use crate::value::{NOTATIONS, Value, Ways, ways};
@@ -19,7 +19,7 @@ pub struct KeyValues {
     key: Vec<ColumnPair>,
     stage: Stage,
     row: usize,
-    found: KeyWays,
+    found: ColumnWays,
     questions: Vec<Question>,
 }
 
@@ -142,7 +142,7 @@ impl KeyValues {
     ///
     /// # Errors
     /// Every column where it depends on the notation which rows belong together.
-    pub fn finish(self) -> Result<Option<KeyWays>, Vec<Question>> {
+    pub fn finish(self) -> Result<Option<ColumnWays>, Vec<Question>> {
         if self.questions.is_empty() {
             let is_needed = self.found.iter().any(Option::is_some);
             Ok(is_needed.then_some(self.found))

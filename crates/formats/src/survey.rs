@@ -3,7 +3,7 @@
 use compare_core::{Kind, ReadProblem, Step};
 
 use crate::encoding::{Encoding, Letters};
-use crate::{InputSpec, Layout, separator};
+use crate::{FirstLine, InputSpec, Layout, separator};
 
 /// The start of the file, from which the separator is found.
 const SAMPLE: usize = 256 << 10;
@@ -75,6 +75,14 @@ impl Survey {
         if MARKUP.iter().any(begins) {
             return Err(ReadProblem::Unsupported(Kind::Markup));
         }
+        if self.spec.is_list {
+            return Ok(Layout {
+                encoding,
+                guessed,
+                separator: None,
+                first_line: FirstLine::Item,
+            });
+        }
         // The last row of the sample may be cut, and then it says nothing.
         let end = text.rfind(['\n', '\r']).filter(|_| self.goes_on);
         let whole_rows = end.map_or(&*text, |end| &text[..end]);
@@ -87,7 +95,11 @@ impl Survey {
             encoding,
             guessed,
             separator,
-            first_line_is_a_setting: setting.is_some(),
+            first_line: if setting.is_some() {
+                FirstLine::Setting
+            } else {
+                FirstLine::Header
+            },
         })
     }
 }

@@ -1,5 +1,6 @@
 //! Two texts compared as if some of their differences were not there.
 
+use core::hash::{Hash, Hasher};
 use core::iter;
 use core::str::Chars;
 
@@ -117,8 +118,70 @@ fn has_leading_zero(text: &str) -> bool {
     signs.next() == Some('0') && signs.next().is_some_and(|sign| sign.is_ascii_digit())
 }
 
+/// Hashes a text without what these reasons do to it, so that texts for which `is_same` is true
+/// have one hash.
+pub fn hash(text: &str, set: ReasonSet, hasher: &mut impl Hasher) {
+    if is_simple(text, set) {
+        let has_case = set.has(Reason::Case);
+        for byte in text.bytes() {
+            let byte = if has_case {
+                byte.to_ascii_lowercase()
+            } else {
+                byte
+            };
+            char::from(byte).hash(hasher);
+        }
+        u32::MAX.hash(hasher);
+    } else {
+        hash_signs(text, set, hasher);
+    }
+}
+
+fn hash_signs(text: &str, set: ReasonSet, hasher: &mut impl Hasher) {
+    let add = |sign: char| {
+        let sign = letter(sign, set);
+        if set.has(Reason::Case) {
+            without_case(sign).for_each(|sign| sign.hash(hasher));
+        } else {
+            sign.hash(hasher);
+        }
+    };
+    let signs = Signs::new(text, set);
+    if set.has(Reason::Composition) && may_be_composed(text) {
+        signs.nfc().for_each(add);
+    } else {
+        signs.for_each(add);
+    }
+    // The end of the text, which no character has as its number.
+    u32::MAX.hash(hasher);
+}
+
+/// Whether no reason but letter case could change anything in this text: visible ASCII characters
+/// with single spaces between them. Most texts are like this, and they need no closer look.
+fn is_simple(text: &str, set: ReasonSet) -> bool {
+    let mut before = b' ';
+    for byte in text.bytes() {
+        if !byte.is_ascii_graphic() && (byte != b' ' || before == b' ') {
+            return false;
+        }
+        before = byte;
+    }
+    before != b' ' && !(set.has(Reason::LeadingZeros) && text.starts_with('0'))
+}
+
 /// Whether nothing but these reasons tells the two texts apart.
-fn is_same(first: &str, second: &str, set: ReasonSet) -> bool {
+pub fn is_same(first: &str, second: &str, set: ReasonSet) -> bool {
+    if is_simple(first, set) && is_simple(second, set) {
+        return if set.has(Reason::Case) {
+            first.eq_ignore_ascii_case(second)
+        } else {
+            first == second
+        };
+    }
+    are_same_signs(first, second, set)
+}
+
+fn are_same_signs(first: &str, second: &str, set: ReasonSet) -> bool {
     let [one, other] = [first, second].map(|text| Signs::new(text, set));
     let letters = |sign| letter(sign, set);
     match (set.has(Reason::Composition), set.has(Reason::Case)) {

@@ -5,7 +5,10 @@ use compare_engine::{
     can_separate,
 };
 
-use super::{DATES, DECIMAL, EMPTY, IGNORE_CASE, Mistake, SEPARATOR, TOLERANCE};
+use super::{
+    DATES, DECIMAL, EMPTY, IGNORE_CASE, IGNORE_ZEROS, ITEMS, KEY, Mistake, SAME_COLUMN, SEPARATOR,
+    TOLERANCE,
+};
 
 /// Signs that are hard to type, or that a terminal takes for itself.
 pub const SIGNS: [(&str, u8); 5] = [
@@ -15,6 +18,33 @@ pub const SIGNS: [(&str, u8); 5] = [
     ("pipe", b'|'),
     ("space", b' '),
 ];
+
+/// A part of the items of two lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    First,
+    Second,
+    Both,
+    Repeated,
+}
+
+pub const GROUPS: [(&str, Group); 4] = [
+    ("first", Group::First),
+    ("second", Group::Second),
+    ("both", Group::Both),
+    ("repeated", Group::Repeated),
+];
+
+pub fn group(items: &mut Option<Group>, given: String) -> Result<(), Mistake> {
+    let option = ITEMS;
+    let Some((_, group)) = GROUPS.iter().find(|(name, _)| *name == given) else {
+        return Err(Mistake::WrongValue { option, given });
+    };
+    match items.replace(*group) {
+        Some(_) => Err(Mistake::Twice { option }),
+        None => Ok(()),
+    }
+}
 
 /// Takes `VALUE` for both files, and `first=VALUE` or `second=VALUE` for one of them.
 pub fn set(
@@ -83,6 +113,7 @@ pub fn not_with_exact(spec: &CompareSpec) -> Vec<Mistake> {
     let (notation, allowed) = (&spec.notation, &spec.allowed);
     let given = [
         (IGNORE_CASE, allowed.case),
+        (IGNORE_ZEROS, allowed.zeros),
         (TOLERANCE, allowed.distance.is_some()),
         (EMPTY, !allowed.empty_words.is_empty()),
         (DECIMAL, notation.decimal != [None; 2]),
@@ -93,6 +124,24 @@ pub fn not_with_exact(spec: &CompareSpec) -> Vec<Mistake> {
         .filter(|(_, is_given)| *is_given && notation.exact);
     wrong
         .map(|(option, _)| Mistake::NotWithExact { option })
+        .collect()
+}
+
+/// A list has no columns to name, and every line of it is one item.
+pub fn not_with_list(spec: &CompareSpec, inputs: &[InputSpec; 2]) -> Vec<Mistake> {
+    let is_list = inputs.iter().any(|input| input.is_list);
+    let given = [
+        (KEY, !spec.key.is_empty()),
+        (SAME_COLUMN, !spec.same_columns.is_empty()),
+        (TOLERANCE, spec.allowed.distance.is_some()),
+        (EMPTY, !spec.allowed.empty_words.is_empty()),
+        (SEPARATOR, inputs.iter().any(|i| i.separator.is_some())),
+    ];
+    let wrong = given
+        .into_iter()
+        .filter(|(_, is_given)| *is_given && is_list);
+    wrong
+        .map(|(option, _)| Mistake::NotWithList { option })
         .collect()
 }
 

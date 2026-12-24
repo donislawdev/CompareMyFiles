@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use core::cmp::Reverse;
 
 use crate::allowed::Distance;
+use crate::likeness::ColumnWays;
 use crate::reason::{Reason, Reasons};
 use crate::{ColumnPair, Side};
 
@@ -43,6 +44,8 @@ pub enum Detail {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Differences {
     pub(crate) rows: Vec<RowState>,
+    /// How each compared column was read, where that had to be known.
+    pub(crate) ways: ColumnWays,
     /// Those that change a value first, and then those with the most rows.
     pub causes: Vec<Cause>,
 }

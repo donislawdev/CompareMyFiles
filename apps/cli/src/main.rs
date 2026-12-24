@@ -4,6 +4,7 @@ mod args;
 mod closest;
 mod compare;
 mod exit;
+mod interrupt;
 mod load;
 mod say;
 
@@ -14,6 +15,7 @@ use std::process::ExitCode;
 use args::Request;
 
 fn main() -> ExitCode {
+    interrupt::listen();
     // Rust has already written what went wrong and where.
     ExitCode::from(catch_unwind(run).unwrap_or_else(|_| {
         complain(say::OUR_MISTAKE);
@@ -29,12 +31,13 @@ fn run() -> u8 {
             answer(&text, exit::SAME)
         }
         Ok(Request::License) => answer(include_str!("../../../LICENSE"), exit::SAME),
-        Ok(Request::Compare {
-            files,
-            inputs,
-            spec,
-        }) => match compare::compare(&files, inputs, &spec) {
-            Ok(done) => answer(&done.text, done.code),
+        Ok(Request::Compare(pair)) => match compare::compare(&pair) {
+            Ok(done) => {
+                if !done.notes.is_empty() {
+                    complain(&done.notes);
+                }
+                answer(&done.text, done.code)
+            }
             Err(failure) => {
                 complain(&failure.text);
                 failure.code

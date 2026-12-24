@@ -10,9 +10,17 @@ publish.workspace = true
 [dependencies]
 compare-engine.workspace = true
 
+# Only for the exit code after Ctrl+C.
+[target.'cfg(windows)'.dependencies]
+ctrlc = "=3.5.4"
+
 [dev-dependencies]
 object = { version = "=0.41.1", default-features = false, features = ["read", "std"] }
 proptest.workspace = true
+
+# Presses Ctrl+Break in a test.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_System_Console", "Win32_System_Threading"] }
 
 [lints]
 workspace = true

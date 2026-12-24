@@ -8,14 +8,23 @@ fn ask(args: &[&str]) -> Result<Request, Vec<Mistake>> {
 
 fn compare(files: [&str; 2], key: &[&str]) -> Result<Request, Vec<Mistake>> {
     let key = key.iter().map(ToString::to_string).collect();
-    Ok(Request::Compare {
+    Ok(Request::Compare(Box::new(Pair {
         files: files.map(OsString::from),
         inputs: [InputSpec::default(); 2],
-        spec: Box::new(CompareSpec {
+        spec: CompareSpec {
             key,
             ..CompareSpec::default()
-        }),
-    })
+        },
+        items: None,
+    })))
+}
+
+/// The files to compare, and how.
+fn pair(args: &[&str]) -> Result<Pair, Vec<Mistake>> {
+    match ask(args)? {
+        Request::Compare(pair) => Ok(*pair),
+        other => panic!("{other:?}"),
+    }
 }
 
 fn unknown(given: &str, meant: Option<&'static str>) -> Mistake {
@@ -51,9 +60,7 @@ fn requests() {
 #[test]
 fn how_the_files_are_written() {
     let args = ["a", "--separator", ";", "b", "--encoding=second=latin2"];
-    let Ok(Request::Compare { inputs, .. }) = ask(&args) else {
-        panic!("{:?}", ask(&args));
-    };
+    let inputs = pair(&args).expect("correct").inputs;
     assert_eq!(inputs.map(|input| input.separator), [Some(b';'); 2]);
     assert_eq!(
         inputs.map(|input| input.encoding.map(compare_engine::Encoding::name)),
@@ -87,11 +94,8 @@ fn how_the_files_are_written() {
 
 #[test]
 fn how_numbers_and_dates_are_written() {
-    let notation = |args: &[&str]| match ask(&[&["a", "b"], args].concat()) {
-        Ok(Request::Compare { spec, .. }) => Ok(spec.notation),
-        Ok(other) => panic!("{other:?}"),
-        Err(mistakes) => Err(mistakes),
-    };
+    let notation =
+        |args: &[&str]| pair(&[&["a", "b"], args].concat()).map(|pair| pair.spec.notation);
     let args = ["--decimal=comma", "--dates", "second=month-first"];
     let expected = Notation {
         exact: false,
@@ -112,13 +116,10 @@ fn how_numbers_and_dates_are_written() {
 
 #[test]
 fn what_counts_as_the_same_value() {
-    let allowed = |args: &[&str]| match ask(&[&["a", "b"], args].concat()) {
-        Ok(Request::Compare { spec, .. }) => Ok(spec.allowed),
-        Ok(other) => panic!("{other:?}"),
-        Err(mistakes) => Err(mistakes),
-    };
+    let allowed = |args: &[&str]| pair(&[&["a", "b"], args].concat()).map(|pair| pair.spec.allowed);
     let args = [
         IGNORE_CASE,
+        IGNORE_ZEROS,
         "--empty",
         "NULL",
         "--empty=--",
@@ -128,13 +129,15 @@ fn what_counts_as_the_same_value() {
     ];
     let expected = Allowed {
         case: true,
+        zeros: true,
         empty_words: ["NULL", "--", "-"].map(str::to_owned).to_vec(),
         distance: Distance::read("0.01"),
     };
     assert!(expected.distance.is_some());
     assert_eq!(allowed(&args), Ok(expected));
     let both = |option| Mistake::NotWithExact { option };
-    let all = vec![both(IGNORE_CASE), both(TOLERANCE), both(EMPTY)];
+    let all = [IGNORE_CASE, IGNORE_ZEROS, TOLERANCE, EMPTY].map(both);
+    let all = all.into_iter().collect();
     assert_eq!(allowed(&[&args[..], &[EXACT]].concat()), Err(all));
     for (option, given) in [
         (EMPTY, " "),
@@ -167,9 +170,7 @@ fn one_column_with_two_names() {
         "",
         "x",
     ];
-    let Ok(Request::Compare { spec, files, .. }) = ask(&args) else {
-        panic!("{:?}", ask(&args));
-    };
+    let Pair { spec, files, .. } = pair(&args).expect("correct");
     let names = [["Price", "-a=b"], ["", "x"]].map(|names| names.map(ToString::to_string));
     assert_eq!(spec.same_columns, names);
     assert_eq!(files, ["a", "b"]);
@@ -218,12 +219,52 @@ fn mistakes_are_all_named_at_once() {
         }])
     );
     assert_eq!(
-        ask(&["--versoin", "-"]),
+        ask(&["--versoin", "-5"]),
         Err(vec![
             unknown("--versoin", Some("--version")),
-            unknown("-", None),
+            unknown("-5", None),
         ])
     );
+}
+
+#[test]
+fn lists_have_options_of_their_own() {
+    let list = pair(&["-", "b", LIST, "--items", "both"]).expect("correct");
+    assert_eq!(list.inputs.map(|input| input.is_list), [true; 2]);
+    assert_eq!(
+        (list.items, &list.files[0]),
+        (Some(Group::Both), &"-".into())
+    );
+    let wrong = |option| Mistake::NotWithList { option };
+    let args = [
+        "a",
+        "b",
+        LIST,
+        "--separator=tab",
+        "--key=Id",
+        "--empty=x",
+        "--tolerance=1",
+        SAME_COLUMN,
+        "c",
+        "d",
+    ];
+    let all = [KEY, SAME_COLUMN, TOLERANCE, EMPTY, SEPARATOR].map(wrong);
+    assert_eq!(ask(&args), Err(all.into_iter().collect()));
+    for (args, mistake) in [
+        (["-", "-", LIST], Mistake::OneInput),
+        (["a", "b", "--items"], Mistake::NoValue { option: ITEMS }),
+        (
+            ["a", "b", "--items=all"],
+            Mistake::WrongValue {
+                option: ITEMS,
+                given: "all".into(),
+            },
+        ),
+    ] {
+        assert_eq!(ask(&args), Err(vec![mistake]));
+    }
+    let twice = ask(&["a", "b", "--items=first", "--items=first"]);
+    assert_eq!(twice, Err(vec![Mistake::Twice { option: ITEMS }]));
 }
 
 /// A plain second reading of the arguments: every word is either a mark or ends up somewhere.
@@ -239,16 +280,18 @@ proptest! {
             Just("-V".to_owned()), Just("check".to_owned()), ".{0,8}", "-.{0,8}",
             Just("--same-column".to_owned()), Just("--exact".to_owned()),
             Just("--decimal=point".to_owned()), Just("--dates=second=day-first".to_owned()),
-            Just(IGNORE_CASE.to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
+            Just(LIST.to_owned()), Just("--items=both".to_owned()), Just("-".to_owned()),
+            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
         ],
         0..9,
     )) {
         match read(args.iter().map(OsString::from).collect()) {
             // Nothing the person wrote may get lost.
-            Ok(Request::Compare { files, spec, .. }) => {
+            Ok(Request::Compare(pair)) => {
                 let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
                 let options = [
                     "--key", SAME_COLUMN, EXACT, IGNORE_CASE, "--decimal=point", "--dates=second=day-first",
+                    LIST, "--items=both", IGNORE_ZEROS,
                 ];
                 let is_option = |arg: &&String| {
                     options.contains(&arg.as_str())
@@ -256,7 +299,7 @@ proptest! {
                         || arg.starts_with("--tolerance=")
                 };
                 let marks = args[..end].iter().filter(is_option).count() + usize::from(end < args.len());
-                prop_assert_eq!(words(&files, &spec) + marks, args.len());
+                prop_assert_eq!(words(&pair.files, &pair.spec) + marks, args.len());
             }
             Ok(_) => {}
             Err(mistakes) => prop_assert!(!mistakes.is_empty()),

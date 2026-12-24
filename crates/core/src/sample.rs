@@ -5,7 +5,7 @@ use core::hash::{BuildHasher, Hash};
 
 use foldhash::fast::FixedState;
 
-use crate::matches::number;
+use crate::groups::number;
 
 /// At most this many of all the rows, spread over the table. Within its part of the table each
 /// one stands in another place, because data often repeats itself every ten or hundred rows.

@@ -7,18 +7,24 @@ use std::ffi::OsString;
 use compare_engine::{CompareSpec, InputSpec};
 
 use crate::closest::closest;
-pub use input::SIGNS;
+pub use input::{GROUPS, Group, SIGNS};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
     Help,
     Version,
     License,
-    Compare {
-        files: [OsString; 2],
-        inputs: [InputSpec; 2],
-        spec: Box<CompareSpec>,
-    },
+    Compare(Box<Pair>),
+}
+
+/// Two files to compare, and how.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pair {
+    pub files: [OsString; 2],
+    pub inputs: [InputSpec; 2],
+    pub spec: CompareSpec,
+    /// Write only the items of this group.
+    pub items: Option<Group>,
 }
 
 /// Something to correct in the arguments.
@@ -40,6 +46,10 @@ pub enum Mistake {
     Twice { option: &'static str },
     /// What counts as the same value next to `--exact`, for which only the same text does.
     NotWithExact { option: &'static str },
+    /// Something about the columns of a table next to `--list`.
+    NotWithList { option: &'static str },
+    /// Both files are to come from standard input, which has only one end.
+    OneInput,
     /// `--version` or `--license` next to files or their settings.
     NotAlone { option: &'static str },
     /// A word kept for a command of a later version.
@@ -56,15 +66,23 @@ pub const DECIMAL: &str = "--decimal";
 pub const DATES: &str = "--dates";
 pub const EXACT: &str = "--exact";
 pub const IGNORE_CASE: &str = "--ignore-case";
+pub const IGNORE_ZEROS: &str = "--ignore-zeros";
+pub const LIST: &str = "--list";
+pub const ITEMS: &str = "--items";
 pub const EMPTY: &str = "--empty";
 pub const TOLERANCE: &str = "--tolerance";
 const VERSION: &str = "--version";
 const LICENSE: &str = "--license";
+/// In place of a file: what another program writes, or what somebody pastes.
+pub const STANDARD_INPUT: &str = "-";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 13] = [
+pub const OPTIONS: [&str; 16] = [
     KEY,
     SAME_COLUMN,
+    LIST,
+    ITEMS,
     IGNORE_CASE,
+    IGNORE_ZEROS,
     TOLERANCE,
     EMPTY,
     EXACT,
@@ -76,7 +94,9 @@ pub const OPTIONS: [&str; 13] = [
     VERSION,
     LICENSE,
 ];
-const WITH_VALUE: [&str; 7] = [KEY, TOLERANCE, EMPTY, DECIMAL, DATES, SEPARATOR, ENCODING];
+const WITH_VALUE: [&str; 8] = [
+    KEY, ITEMS, TOLERANCE, EMPTY, DECIMAL, DATES, SEPARATOR, ENCODING,
+];
 /// Words that will be commands. They are taken from the first version on, so that a script
 /// comparing a file with such a name does not change its meaning later.
 const RESERVED: [&str; 3] = ["add-columns", "check", "chars"];
@@ -88,6 +108,7 @@ struct Seen {
     files: Vec<OsString>,
     spec: CompareSpec,
     inputs: [InputSpec; 2],
+    items: Option<Group>,
     mistakes: Vec<Mistake>,
 }
 
@@ -100,9 +121,20 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
     let seen = Seen::from(args);
     let nothing_else = seen.files.is_empty()
         && seen.spec == CompareSpec::default()
-        && seen.inputs == [InputSpec::default(); 2];
+        && seen.inputs == [InputSpec::default(); 2]
+        && seen.items.is_none();
     let mut mistakes = seen.mistakes;
     mistakes.extend(input::not_with_exact(&seen.spec));
+    mistakes.extend(input::not_with_list(&seen.spec, &seen.inputs));
+    if seen
+        .files
+        .iter()
+        .filter(|file| *file == STANDARD_INPUT)
+        .count()
+        > 1
+    {
+        mistakes.push(Mistake::OneInput);
+    }
     if seen.help && mistakes.is_empty() {
         return Ok(Request::Help);
     }
@@ -126,14 +158,12 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
         .iter()
         .any(|m| matches!(m, Mistake::Unknown { .. }));
     match <[OsString; 2]>::try_from(seen.files) {
-        Ok(files) if mistakes.is_empty() => {
-            let (spec, inputs) = (Box::new(seen.spec), seen.inputs);
-            Ok(Request::Compare {
-                files,
-                inputs,
-                spec,
-            })
-        }
+        Ok(files) if mistakes.is_empty() => Ok(Request::Compare(Box::new(Pair {
+            files,
+            inputs: seen.inputs,
+            spec: seen.spec,
+            items: seen.items,
+        }))),
         Err(files) if !unknown => {
             mistakes.push(Mistake::Files { given: files.len() });
             Err(mistakes)
@@ -177,6 +207,12 @@ impl Seen {
                 "--help" | "-h" => seen.help = true,
                 EXACT => seen.spec.notation.exact = true,
                 IGNORE_CASE => seen.spec.allowed.case = true,
+                IGNORE_ZEROS => seen.spec.allowed.zeros = true,
+                LIST => seen
+                    .inputs
+                    .iter_mut()
+                    .for_each(|input| input.is_list = true),
+                STANDARD_INPUT => seen.file(arg),
                 VERSION | "-V" => seen.alone = Some(VERSION),
                 LICENSE => seen.alone = Some(LICENSE),
                 // What follows is a file, also when its name starts with a hyphen.
@@ -197,6 +233,7 @@ impl Seen {
                 self.spec.key.push(name);
                 Ok(())
             }
+            Ok(value) if option == ITEMS => input::group(&mut self.items, value),
             Ok(value) if [EMPTY, TOLERANCE].contains(&option) => {
                 input::allow(&mut self.spec.allowed, option, value)
             }

@@ -1,6 +1,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use core::hash::BuildHasher;
 use proptest::prelude::*;
 
 use super::*;
@@ -123,6 +124,34 @@ proptest! {
         if is_same(&first, &second, set(some)) {
             prop_assert!(is_same(&first, &second, set(some | more)), "{:?} {:?}", set(some), set(more));
         }
+    }
+
+    /// Simple texts take a shorter way, and it leads to the same answer. Texts that are the same
+    /// have one hash, or they would never be compared.
+    #[test]
+    fn the_short_way_says_what_the_long_one_does(
+        first in prop_oneof![some_text(), "[0a-cA-C1 ]{0,4}"],
+        second in prop_oneof![some_text(), "[0a-cA-C1 ]{0,4}"],
+        some: u32,
+    ) {
+        let mut set = ReasonSet::EMPTY;
+        for (place, reason) in ReasonSet::ALL.iter().enumerate() {
+            set.add(reason, some >> place & 1 == 1);
+        }
+        let is_one = is_same(&first, &second, set);
+        prop_assert_eq!(is_one, are_same_signs(&first, &second, set), "{:?}", set);
+        let hash_of = |text: &str, is_short: bool| {
+            let mut hasher = foldhash::fast::FixedState::default().build_hasher();
+            if is_short {
+                hash(text, set, &mut hasher);
+            } else {
+                hash_signs(text, set, &mut hasher);
+            }
+            hasher.finish()
+        };
+        let [one, other] = [&first, &second].map(|text| hash_of(text, true));
+        prop_assert_eq!(one, hash_of(&first, false));
+        prop_assert!(!is_one || one == other, "{:?}", set);
     }
 
     /// What two texts begin with alike is left out, and that changes nothing.

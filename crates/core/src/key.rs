@@ -11,7 +11,7 @@ mod scan;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::matches::{NONE, number};
+use crate::groups::{NONE, number};
 use crate::sample::{spread, thinned};
 use crate::value::ways;
 use crate::{ColumnPair, KeyGuess, Matcher, Plan, Side, Sides, Step, Table};

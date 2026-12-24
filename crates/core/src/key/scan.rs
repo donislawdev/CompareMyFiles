@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use hashbrown::HashTable;
 
-use crate::matches::{NONE, number};
+use crate::groups::{NONE, number};
 use crate::sample::hash;
 use crate::{ColumnPair, Side, Step, Table};
 

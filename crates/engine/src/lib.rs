@@ -4,17 +4,22 @@
 //! simply does not ask for the next step. It knows neither a screen nor an argument, and it
 //! returns codes and numbers, never sentences.
 
+mod comparing;
+mod outcome;
+mod pairing;
+mod task;
 mod work;
 
 pub use compare_core::{
     Allowed, Cause, ColumnPair, CompareSpec, Count, DateOrder, DecimalSign, Detail, Distance,
-    KeyGuess, Kind, Ledger, Lines, Matches, Notation, Note, Plan, PlanProblem, ReadProblem, Reason,
-    Reasons, Renamed, RowState, Side, Step, Table, Unbalanced, Unclear, ValueKind, is_hidden,
-    is_same_name,
+    Items, KeyGuess, Kind, Ledger, Lines, Matches, NearKey, Notation, Note, Plan, PlanProblem,
+    ReadProblem, Reason, Reasons, Renamed, Repeated, RowState, Side, Step, Table, Unbalanced,
+    Unclear, ValueKind, is_hidden, is_same_name,
 };
 pub use compare_formats::{Encoding, InputSpec, Layout, can_separate};
 use compare_formats::{Reader, Survey};
-pub use work::{Comparison, Outcome, Progress, Stop, Work};
+pub use outcome::{Outcome, Refusal, Stop};
+pub use work::{Comparison, Progress, Work};
 
 /// The version of the program, the same in the window, on the page and in the console.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

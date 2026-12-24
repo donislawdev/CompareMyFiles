@@ -21,11 +21,16 @@ const CHANGES: [&str; 4] = ["set_len", "set_modified", "set_permissions", "set_t
 
 /// What is used of them, file by file, and why it is harmless. A file or a name that is not here
 /// is refused, and so is a line that is no longer needed.
-const ALLOWED: [(&str, &str, &str); 6] = [
+const ALLOWED: [(&str, &str, &str); 7] = [
     (
         "apps/cli/src/compare.rs",
         "fs::canonicalize",
         "tells whether two names lead to one file",
+    ),
+    (
+        "apps/cli/src/interrupt.rs",
+        "process::exit",
+        "ends with a code scripts know after Ctrl+C",
     ),
     (
         "apps/cli/src/load.rs",

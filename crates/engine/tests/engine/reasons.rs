@@ -8,7 +8,7 @@ use crate::values::compare;
 
 /// One cause as `x3 Rounded>`: changed, in three rows, and it shows in the second file. With `~`
 /// it is only written differently.
-fn short(state: RowState, rows: u64, reasons: Reasons) -> String {
+pub fn short(state: RowState, rows: u64, reasons: Reasons) -> String {
     let names = reasons.iter().map(|(reason, shown)| {
         let sides = [("<", shown[0]), (">", shown[1])];
         let one_side = shown[0] != shown[1];
@@ -30,7 +30,7 @@ fn outcome(first: &[&str], second: &[&str], allowed: Allowed) -> Outcome {
     compare(first, second, spec).expect("a result")
 }
 
-fn list(outcome: &Outcome) -> String {
+pub fn list(outcome: &Outcome) -> String {
     let causes = outcome.differences.causes.iter();
     let all = causes.map(|cause| short(cause.state, cause.rows, cause.reasons));
     all.collect::<Vec<_>>().join(", ")
@@ -244,6 +244,7 @@ fn one_text_that_is_two_values_is_named() {
 fn a_person_decides_what_counts() {
     let allowed = |case, words: &[&str], distance| Allowed {
         case,
+        zeros: false,
         empty_words: words.iter().map(|word| (*word).to_owned()).collect(),
         distance: Distance::read(distance),
     };

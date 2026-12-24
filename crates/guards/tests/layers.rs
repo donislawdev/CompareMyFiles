@@ -46,7 +46,7 @@ const PLACES: [Place; 9] = [
     Place {
         name: "compare-my-files",
         may_use: &["compare-engine"],
-        libraries: &[],
+        libraries: &["ctrlc"],
     },
     Place {
         name: "compare-desktop",
