@@ -187,13 +187,13 @@ fn rounding_is_named_only_when_the_whole_column_is_rounded() {
 
 #[test]
 fn a_long_number_that_lost_its_end_is_named() {
-    let account = "12345678901234567";
-    assert_eq!(cause(account, "12345678901234500"), "x1 LostDigits>");
-    assert_eq!(cause(account, "1.23456789012346E+16"), "x1 LostDigits>");
-    assert_eq!(cause(account, "1.23457E+16"), "x1 LostDigits>");
-    assert_eq!(cause(account, "1.23456E+16"), "x1 LostDigits>");
-    assert_eq!(cause(account, "1.23467E+16"), "x1 Other");
-    assert_eq!(cause(account, "12345678901234568"), "x1 Other");
+    let long = "12345678901234567";
+    assert_eq!(cause(long, "12345678901234500"), "x1 LostDigits>");
+    assert_eq!(cause(long, "1.23456789012346E+16"), "x1 LostDigits>");
+    assert_eq!(cause(long, "1.23457E+16"), "x1 LostDigits>");
+    assert_eq!(cause(long, "1.23456E+16"), "x1 LostDigits>");
+    assert_eq!(cause(long, "1.23467E+16"), "x1 Other");
+    assert_eq!(cause(long, "12345678901234568"), "x1 Other");
     assert_eq!(cause("1234", "1200"), "x1 Other");
 }
 

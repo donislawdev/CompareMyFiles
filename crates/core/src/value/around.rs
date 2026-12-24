@@ -14,7 +14,8 @@ pub struct Around<'a> {
 impl<'a> Around<'a> {
     /// Nothing when this cannot be a number.
     pub fn read(text: &'a str) -> Option<Self> {
-        // How accountants write a negative number.
+        // How accountants write a negative number. With a sign inside, as in `(-5)`, nobody can tell
+        // which number is meant, so that is a text.
         let inside = text.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
         let mut found = Self {
             body: inside.map_or(text, str::trim),
