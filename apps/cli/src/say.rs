@@ -1,7 +1,9 @@
 //! Every sentence of the command line. The engine gives codes and numbers, and here they
 //! become text. It is always English and never depends on the language of the system.
 
+mod causes;
 mod command;
+mod example;
 mod problems;
 mod result;
 mod unclear;
@@ -9,12 +11,14 @@ mod unclear;
 pub use problems::{changed, not_opened, not_read, not_written, unbalanced, wrong_settings};
 pub use result::result;
 
-use compare_engine::{KeyGuess, Table};
+use compare_engine::{ColumnPair, KeyGuess, Table};
 
-use crate::args::{DATES, DECIMAL, EXACT, Mistake, SAME_COLUMN, SEPARATOR, SIGNS};
+use crate::args::{
+    DATES, DECIMAL, EMPTY, EXACT, Mistake, SAME_COLUMN, SEPARATOR, SIGNS, TOLERANCE,
+};
 
 pub const HELP: &str = "\
-Compare two CSV files and see how many rows differ.
+Compare two CSV files, see how many rows differ and why.
 
 This is an early development version. It reads CSV and other text files with a separator
 between the values. The same number or date written in another way, such as 1,234.50 and
@@ -29,6 +33,12 @@ Options:
       --same-column NAME NAME
                         One column that has two names: the name in the first file and then
                         the name in the second file
+      --ignore-case     Count capital and small letters as the same: Anna and ANNA
+      --tolerance NUMBER
+                        Count numbers as the same when they are no further apart than this,
+                        such as 0.01
+      --empty WORD      A word that means an empty cell in these files, such as NULL. Give it
+                        more than once for more words
       --exact           Compare the values letter by letter, so that 1.50 and 1.5 are different
       --decimal SIGN    What stands before the fraction of a number: point (1,234.50) or
                         comma (1.234,50). Needed only when the program asks for it
@@ -45,6 +55,8 @@ Options:
 
 --decimal, --dates, --separator and --encoding can be for only one of the files:
 --encoding second=windows-1250
+--ignore-case, --tolerance and --empty are for the values that are compared, in every column,
+and not for the key. None of them goes together with --exact.
 A file whose name starts with a hyphen goes after two hyphens: --key ID -- -a.csv b.csv
 
 Exit codes:
@@ -68,21 +80,35 @@ const FILES: [&str; 2] = ["first", "second"];
 /// The text with a visible sign in place of every character that would act on the terminal:
 /// change its colour, move the cursor or turn the direction of the text.
 pub fn visible(text: &str) -> String {
-    let sign = |c: char| match c {
-        '\0'..='\x1F' => char::from_u32(0x2400 + u32::from(c)).unwrap_or('\u{FFFD}'),
-        '\x7F' => '\u{2421}',
-        '\u{80}'..='\u{9F}'
-        | '\u{200E}'
-        | '\u{200F}'
-        | '\u{2028}'..='\u{202E}'
-        | '\u{2066}'..='\u{2069}' => '\u{FFFD}',
-        other => other,
-    };
-    text.chars().map(sign).collect()
+    let mut shown = String::with_capacity(text.len());
+    for sign in text.chars() {
+        match sign {
+            '\0'..='\x1F' => shown.extend(char::from_u32(0x2400 + u32::from(sign))),
+            '\x7F' => shown.push('\u{2421}'),
+            '\u{80}'..='\u{9F}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}' => shown += &as_number(sign),
+            other => shown.push(other),
+        }
+    }
+    shown
+}
+
+/// A character that cannot be seen or told from another one, such as `<U+00A0>`.
+fn as_number(sign: char) -> String {
+    format!("<U+{:04X}>", u32::from(sign))
 }
 
 fn count(number: u64, one: &str, many: &str) -> String {
     format!("{number} {}", if number == 1 { one } else { many })
+}
+
+/// What this column is called in each file.
+fn names_of(tables: [&Table; 2], pair: ColumnPair) -> [&str; 2] {
+    let [first, second] = tables.map(Table::names);
+    [&first[pair.first], &second[pair.second]]
 }
 
 fn rows(number: u64) -> String {
@@ -151,6 +177,14 @@ pub fn mistake(mistake: &Mistake) -> String {
                 }
                 DECIMAL => "Give point or comma",
                 DATES => "Give day-first or month-first",
+                TOLERANCE => {
+                    "Give a number that is not negative, with a point before the fraction, such \
+                     as 0.01"
+                }
+                EMPTY => {
+                    "A cell with nothing in it is known to be empty. Give a word that means the \
+                     same, such as NULL"
+                }
                 _ => {
                     "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2"
                 }
@@ -160,13 +194,16 @@ pub fn mistake(mistake: &Mistake) -> String {
                 visible(given)
             )
         }
+        Mistake::Twice { option } if *option == TOLERANCE => {
+            format!("error: '{option}' was given twice. Give it once, for all columns.")
+        }
         Mistake::Twice { option } => format!(
             "error: '{option}' was given twice for the same file. For different files, write \
              {option} first=... {option} second=..."
         ),
         Mistake::NotWithExact { option } => format!(
-            "error: '{option}' cannot be used together with '{EXACT}', which compares numbers and \
-             dates letter by letter."
+            "error: '{option}' cannot be used together with '{EXACT}', which compares all values \
+             letter by letter."
         ),
         Mistake::NotText { option, given } => {
             format!(
@@ -212,7 +249,7 @@ mod tests {
         let text = "\x1B[31mred\r\n\u{202E}\u{9B}\x7F \u{105}\u{1F600}";
         assert_eq!(
             visible(text),
-            "\u{241B}[31mred\u{240D}\u{240A}\u{FFFD}\u{FFFD}\u{2421} \u{105}\u{1F600}"
+            "\u{241B}[31mred\u{240D}\u{240A}<U+202E><U+009B>\u{2421} \u{105}\u{1F600}"
         );
     }
 

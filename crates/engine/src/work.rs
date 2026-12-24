@@ -38,8 +38,8 @@ enum Stage {
     MatchingByValue(Plan, Matches, Box<Matcher>),
     /// Almost no row has a partner, so another key is looked for, only to tell the person.
     Doubting(Plan, Matches, Box<KeySearch>),
-    Comparing(Plan, Matches, Comparer),
-    Renaming(Plan, Matches, Differences, RenamedSearch),
+    Comparing(Plan, Matches, Box<Comparer>),
+    Renaming(Plan, Matches, Differences, Box<RenamedSearch>),
     /// Before a question, the rest of the file is asked how it is written.
     Habits(Plan, Matches, Box<HabitSearch>, Asked),
 }
@@ -184,13 +184,13 @@ impl Comparison {
         }
     }
 
-    fn compare(&self, plan: Plan, matches: Matches, mut comparer: Comparer) -> Stage {
+    fn compare(&self, plan: Plan, matches: Matches, mut comparer: Box<Comparer>) -> Stage {
         if comparer.step(self.sides(&plan), &matches, CELLS_IN_STEP) == Step::More {
             return Stage::Comparing(plan, matches, comparer);
         }
         match comparer.finish() {
             Ok(differences) => {
-                let search = RenamedSearch::new(self.tables(), &plan, &matches);
+                let search = Box::new(RenamedSearch::new(self.tables(), &plan, &matches));
                 Stage::Renaming(plan, matches, differences, search)
             }
             Err(questions) => self.habits(plan, matches, questions, Asked::ByValues),
@@ -240,7 +240,7 @@ impl Comparison {
     }
 
     fn comparing(&self, plan: Plan, matches: Matches) -> Stage {
-        let comparer = Comparer::new(self.sides(&plan));
+        let comparer = Box::new(Comparer::new(self.sides(&plan)));
         Stage::Comparing(plan, matches, comparer)
     }
 

@@ -275,6 +275,7 @@ mod tests {
             compared: pairs(compared),
             alone: [Vec::new(), Vec::new()],
             notation: crate::Notation::default(),
+            allowed: crate::Allowed::default(),
         }
     }
 

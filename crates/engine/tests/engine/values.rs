@@ -16,19 +16,25 @@ pub const DAY: Option<DateOrder> = Some(DateOrder::DayFirst);
 pub const MONTH: Option<DateOrder> = Some(DateOrder::MonthFirst);
 
 /// Two files with the columns `k` and `v`. The key counts the rows.
-fn compare(first: &[&str], second: &[&str], notation: Notation) -> Result<Outcome, Stop> {
+pub fn compare(first: &[&str], second: &[&str], spec: CompareSpec) -> Result<Outcome, Stop> {
     let spec = CompareSpec {
         key: vec!["k".to_owned()],
-        notation,
-        ..CompareSpec::default()
+        ..spec
     };
     let text = |values: &[&str]| {
         let rows = values.iter().enumerate();
         rows.fold("k,v\n".to_owned(), |text, (row, value)| {
-            text + &format!("r{row},\"{value}\"\n")
+            text + &format!("r{row},\"{}\"\n", value.replace('"', "\"\""))
         })
     };
     finish(&pair(&text(first), &text(second)), &spec)
+}
+
+fn by(notation: Notation) -> CompareSpec {
+    CompareSpec {
+        notation,
+        ..CompareSpec::default()
+    }
 }
 
 const fn sign(state: RowState) -> char {
@@ -41,7 +47,7 @@ const fn sign(state: RowState) -> char {
 
 /// `=` the same, `~` written differently, `x` changed, or `?` when the program asks.
 pub fn states(first: &[&str], second: &[&str], notation: Notation) -> String {
-    let outcome = match compare(first, second, notation) {
+    let outcome = match compare(first, second, by(notation)) {
         Ok(outcome) => outcome,
         Err(stop) => {
             let one_question = matches!(&stop, Stop::Settings(all) if matches!(all[..], [PlanProblem::Unclear(_)]));
@@ -59,13 +65,15 @@ pub fn states(first: &[&str], second: &[&str], notation: Notation) -> String {
         ['=', '~', 'x'].map(count)
     );
     assert_eq!(outcome.differs(), ledger.changed > 0);
-    let listed: u64 = outcome
-        .differences
-        .rewritten
-        .iter()
-        .map(|column| column.rows)
-        .sum();
-    assert_eq!(listed, ledger.rewritten);
+    // There is one column, so every row that differs has one cause.
+    let causes = &outcome.differences.causes;
+    for (state, rows) in [
+        (RowState::Rewritten, ledger.rewritten),
+        (RowState::Changed, ledger.changed),
+    ] {
+        let of_state = causes.iter().filter(|cause| cause.state == state);
+        assert_eq!(of_state.map(|cause| cause.rows).sum::<u64>(), rows);
+    }
     states
 }
 
@@ -171,7 +179,7 @@ fn a_question_is_asked_only_when_the_answer_matters() {
 #[test]
 fn a_question_says_what_it_is_about_and_takes_the_answer() {
     let (first, second) = (["none", "1,234"], ["none", "1234"]);
-    let problems = compare(&first, &second, Notation::default()).err();
+    let problems = compare(&first, &second, CompareSpec::default()).err();
     let question = Unclear {
         pair: ColumnPair {
             first: 1,

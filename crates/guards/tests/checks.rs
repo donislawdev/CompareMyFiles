@@ -3,7 +3,7 @@
 use guards::repo::{Source, read, sources};
 
 /// The commands that make the rules of the other guards and of the tools more than a wish.
-const CHECKS: [&str; 13] = [
+const CHECKS: [&str; 15] = [
     "cargo fmt --all --check",
     "cargo clippy --locked --workspace --all-targets -- -D warnings",
     "cargo test --locked --workspace",
@@ -16,7 +16,10 @@ const CHECKS: [&str; 13] = [
     "actions/dependency-review-action@",
     "bin/zizmor",
     "bin/typos",
-    "os: [ubuntu-24.04, windows-latest, macos-latest]",
+    // Without the brackets the weekly run would get no systems at all: `&&` goes before `||`.
+    "fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
+    r#"&& '["ubuntu-24.04", "windows-latest", "macos-latest"]'"#,
+    r#"|| '["ubuntu-24.04", "windows-latest"]'"#,
 ];
 
 /// Everything the workflows do, without what their comments say.

@@ -1,0 +1,294 @@
+//! Finding the reason why one pair of values differs, with what is known about its column.
+
+use alloc::boxed::Box;
+
+use crate::allowed::{Allowed, Distance};
+use crate::damage::Damage;
+use crate::differences::{Detail, Found, RowState};
+use crate::empty_word::{is_blank, is_empty_word};
+use crate::fold;
+use crate::judge::Judgement;
+use crate::letters::visible;
+use crate::longest::length;
+use crate::reason::{Reason, ReasonSet, Reasons};
+use crate::value::{Value, ValueKind, Ways};
+use crate::{Notation, Side};
+
+/// A pair of values that only the whole column can explain.
+#[derive(Clone, Copy)]
+pub enum Doubt {
+    /// One value in the ways of `same`, and close enough in those of `close`. When both texts
+    /// are plain, there is nothing but the notation that can tell them apart.
+    Value {
+        same: Ways,
+        close: Ways,
+        is_plain: bool,
+    },
+    /// Two numbers, and one can be the other with fewer digits.
+    Shortened,
+    /// The text of this file has so many characters, and the other one begins with it.
+    Cut(Side, u32),
+}
+
+/// What a whole column shows.
+#[derive(Clone, Copy, Default)]
+pub struct Facts {
+    pub judgement: Option<Judgement>,
+    /// The value that made the column a text.
+    pub odd: Option<(Side, u32)>,
+    /// How long the longest text of each file is, when some of them can be cut off.
+    pub longest: Option<[u32; 2]>,
+}
+
+pub struct Explainer {
+    exact: bool,
+    allowed: Allowed,
+    /// Made when the first text needs it.
+    damage: Option<Box<Damage>>,
+}
+
+impl Explainer {
+    pub const fn new(notation: &Notation, allowed: Allowed) -> Self {
+        Self {
+            exact: notation.exact,
+            allowed,
+            damage: None,
+        }
+    }
+
+    /// Both are empty for the person who asked, whatever stands there.
+    pub fn is_empty_in_both(&self, first: &str, second: &str) -> bool {
+        !self.allowed.empty_words.is_empty() && self.is_empty(first) && self.is_empty(second)
+    }
+
+    fn is_empty(&self, text: &str) -> bool {
+        is_blank(text) || self.allowed.is_empty_word(text)
+    }
+
+    /// What is reached with these reasons.
+    pub fn found(&self, reasons: Reasons) -> Found {
+        let mut writing = ReasonSet::WRITING;
+        writing.add(Reason::Case, self.allowed.case);
+        let all = reasons.all();
+        (reasons, self.state(all.and(writing) == all))
+    }
+
+    /// The value simply is another one.
+    pub fn unexplained(&self) -> Found {
+        self.found(Reasons::in_both(Reason::Other))
+    }
+
+    /// The person said that both of these mean an empty cell.
+    pub fn found_empty(&self, first: &str, second: &str) -> Found {
+        let writing = fold::explain(first, second, ReasonSet::WRITING);
+        let words = [first, second].map(|text| !is_blank(text));
+        let reasons = writing.unwrap_or_else(|| Reasons::shown_in(Reason::EmptyWord, words));
+        (reasons, self.state(true))
+    }
+
+    const fn state(&self, is_writing: bool) -> RowState {
+        if is_writing && !self.exact {
+            RowState::Rewritten
+        } else {
+            RowState::Changed
+        }
+    }
+
+    /// Looks for a reason that needs nothing but the two texts.
+    pub fn texts(&mut self, first: &str, second: &str) -> Option<Found> {
+        let texts = [first, second];
+        let blank = texts.map(|text| self.is_empty(text));
+        for side in Side::BOTH {
+            let other = side.other();
+            if blank[side.index()] && !blank[other.index()] {
+                let is_word = is_empty_word(texts[other.index()]);
+                let word = Reasons::in_one(Reason::EmptyWord, other);
+                let missing = Reasons::in_one(Reason::Missing, side);
+                return Some(self.found(if is_word { word } else { missing }));
+            }
+        }
+        if let Some(reasons) = fold::explain(first, second, ReasonSet::ALL) {
+            return Some(self.found(reasons));
+        }
+        if texts.into_iter().all(is_empty_word) {
+            return Some(self.found(Reasons::in_both(Reason::EmptyWord)));
+        }
+        if first.is_ascii() && second.is_ascii() {
+            return None;
+        }
+        let damage = self.damage.get_or_insert_with(|| Box::new(Damage::new()));
+        let mut shown = [
+            damage.is_damaged(second, first),
+            damage.is_damaged(first, second),
+        ];
+        if shown == [true; 2] {
+            // Each can come from the other one, and damage leaves signs in the place of letters.
+            let letters = texts.map(|text| text.chars().filter(|c| c.is_alphabetic()).count());
+            shown = [letters[0] <= letters[1], letters[1] <= letters[0]];
+        }
+        let is_damaged = shown.contains(&true);
+        is_damaged.then(|| self.found(Reasons::shown_in(Reason::Damaged, shown)))
+    }
+
+    /// Decides about a doubt, or not, when it depends on how the column is read.
+    /// `texts` gets the two values, which takes time in a large table and is not always needed.
+    pub fn decide<'a>(
+        &self,
+        texts: impl Fn() -> [&'a str; 2],
+        doubt: Doubt,
+        facts: &Facts,
+    ) -> Option<Found> {
+        let other = Reasons::in_both(Reason::Other);
+        let reasons = match (doubt, &facts.judgement) {
+            (Doubt::Cut(side, length), _) => {
+                let is_cut = facts.longest.is_some_and(|all| all[side.index()] == length);
+                let cut_off = Reasons::in_one(Reason::CutOff, side);
+                if is_cut { cut_off } else { other }
+            }
+            (
+                Doubt::Value {
+                    same,
+                    close,
+                    is_plain,
+                },
+                Some(judgement),
+            ) => {
+                let agreed = |ways: Ways| ways.and(judgement.ways);
+                if agreed(close) == judgement.ways {
+                    let writing = if is_plain { None } else { writing(texts()) };
+                    let is_same = agreed(same) == judgement.ways;
+                    let value = || Reasons::in_both(one_value(judgement.kind, is_same));
+                    return Some(self.found(writing.unwrap_or_else(value)));
+                }
+                if agreed(close).is_empty() {
+                    two_values(texts(), judgement)
+                } else if self.exact {
+                    other
+                } else {
+                    return None;
+                }
+            }
+            (Doubt::Value { same, .. }, None) => {
+                let texts = texts();
+                if let Some(reasons) = fold::explain(texts[0], texts[1], ReasonSet::ALL) {
+                    reasons
+                } else if same.is_empty() {
+                    other
+                } else {
+                    one_value_in_text(texts)
+                }
+            }
+            (Doubt::Shortened, Some(judgement)) => two_values(texts(), judgement),
+            (Doubt::Shortened, None) => other,
+        };
+        Some(self.found(reasons))
+    }
+}
+
+impl Doubt {
+    pub fn value(texts: [&str; 2], same: Ways, close: Ways) -> Self {
+        let is_plain = |text: &str| text.is_ascii() && visible(text).len() == text.len();
+        Self::Value {
+            same,
+            close,
+            is_plain: texts.into_iter().all(is_plain),
+        }
+    }
+
+    /// When one of two different texts is how the other one begins.
+    pub fn cut(first: &str, second: &str) -> Option<Self> {
+        if second.starts_with(first) {
+            Some(Self::Cut(Side::First, length(first)))
+        } else if first.starts_with(second) {
+            Some(Self::Cut(Side::Second, length(second)))
+        } else {
+            None
+        }
+    }
+
+    pub const fn is_cut(&self) -> bool {
+        matches!(self, Self::Cut(..))
+    }
+
+    /// Whether the two are one value when they are read this way.
+    pub fn agrees(&self, first: usize, second: usize) -> bool {
+        matches!(self, Self::Value { close, .. } if close.has(first, second))
+    }
+}
+
+impl Facts {
+    /// What a person needs to know besides these reasons.
+    pub fn detail(&self, reasons: Reasons) -> Detail {
+        if reasons.has(Reason::AsText)
+            && let Some((side, row)) = self.odd
+        {
+            return Detail::Odd(side, row);
+        }
+        let Some(judgement) = self.judgement.filter(|_| reasons.has(Reason::Rounded)) else {
+            return Detail::None;
+        };
+        let side = if reasons.shows(Reason::Rounded, Side::First) {
+            Side::First
+        } else {
+            Side::Second
+        };
+        let decimals = judgement.decimals[side.index()];
+        let mut ways = judgement.ways.all().map(|way| decimals[way[side.index()]]);
+        let most = ways.next().unwrap_or_default();
+        // Where two ways are left that matter, a distance alone would only bring a question.
+        if judgement.ways.is_open(side.other()) || ways.any(|decimals| decimals != most) {
+            return Detail::None;
+        }
+        Detail::Distance(Distance::of_rounding(most))
+    }
+}
+
+fn writing(texts: [&str; 2]) -> Option<Reasons> {
+    fold::explain(texts[0], texts[1], ReasonSet::WRITING)
+}
+
+/// Why two plain texts are one value in a column of numbers or dates. `is_same` says that they are
+/// not only close enough.
+const fn one_value(kind: ValueKind, is_same: bool) -> Reason {
+    match kind {
+        _ if !is_same => Reason::Tolerance,
+        ValueKind::Number => Reason::Number,
+        ValueKind::Date => Reason::Date,
+    }
+}
+
+/// Two texts that are different values in a column of numbers or dates.
+fn two_values(texts: [&str; 2], judgement: &Judgement) -> Reasons {
+    if texts[0] == texts[1] || writing(texts).is_some() {
+        return Reasons::in_both(Reason::SameText);
+    }
+    let values = texts.map(Value::read);
+    let [Some(one), Some(other)] = values else {
+        return Reasons::in_both(Reason::Other);
+    };
+    for (side, short, long) in [(Side::First, one, other), (Side::Second, other, one)] {
+        let most = judgement.decimals[side.index()];
+        // Digits that agree so well show by themselves which way is the right one.
+        let in_some_way = |is_true: &dyn Fn(usize, usize) -> bool| {
+            let mut ways = judgement.ways.all();
+            ways.any(|way| is_true(way[side.index()], way[side.other().index()]))
+        };
+        if in_some_way(&|a, b| long.is_rounded(b, &short, a, most[a])) {
+            return Reasons::in_one(Reason::Rounded, side);
+        }
+        if in_some_way(&|a, b| long.is_cut(b, &short, a)) {
+            return Reasons::in_one(Reason::LostDigits, side);
+        }
+    }
+    Reasons::in_both(Reason::Other)
+}
+
+/// The same number or date in a column that is compared as text.
+fn one_value_in_text(texts: [&str; 2]) -> Reasons {
+    let currencies = texts.map(|text| Value::read(text).and_then(|value| value.currency()));
+    let reason = match currencies {
+        [Some(one), Some(other)] if one != other => Reason::Currency,
+        _ => Reason::AsText,
+    };
+    Reasons::in_both(reason)
+}

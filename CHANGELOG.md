@@ -10,9 +10,17 @@ files.
 - The command line compares two CSV files: `compare-my-files old.csv new.csv --key ID`. It says how
   many rows changed, how many are the same and how many only one of the files has. Rows are matched by
   the key, so their order does not matter, and columns by their names.
+- Every difference says why it is there. The result lists what changed and what is only written
+  differently, column by column, with the number of rows and an example: a number was rounded, zeros at
+  the start got lost, a text was cut off, letters were damaged by the wrong encoding, there is a space
+  nobody sees, or a Cyrillic letter that looks like a Latin one. When nothing explains a difference, it
+  says that it is another value.
+- You decide what is no difference: `--ignore-case` for Anna and ANNA, `--tolerance 0.01` for numbers
+  that are close, and `--empty NULL` for a word that means an empty cell. The result offers them where
+  they would help.
 - The same number or date written in two ways is not a difference: `1 234,50 PLN` and `1234.5`, `5%` and
-  `0.05`, `03.04.2026` and `2026-04-03`. Such rows have a count of their own, with an example from each
-  column. With `--exact` they count as changed.
+  `0.05`, `03.04.2026` and `2026-04-03`. Neither is an extra space or another kind of dash. Such rows
+  have a count of their own. With `--exact` they count as changed.
 - `1,234` and `03/04/2026` can each mean two things. The program looks at the whole column, and then at
   the rest of the file, to see which one is meant. When they do not show it and the result depends on it,
   it asks you to add `--decimal` or `--dates`, and does not guess.

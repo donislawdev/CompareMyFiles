@@ -1,9 +1,11 @@
-//! Options with names of columns in them, ready to be copied into a terminal.
+//! Options with names and words from the files in them, ready to be copied into a terminal.
 
 use std::fmt::Write;
 
+use compare_engine::Distance;
+
 use super::visible;
-use crate::args::{KEY, SAME_COLUMN};
+use crate::args::{EMPTY, KEY, SAME_COLUMN, TOLERANCE};
 
 /// Signs that mean only themselves between double quotation marks, in every common terminal.
 const SAFE: &str = " _-.,:;/()[]+#&=@*'";
@@ -16,15 +18,28 @@ pub fn same_column(first: &str, second: &str) -> String {
     option(SAME_COLUMN, &[first, second])
 }
 
+pub fn tolerance(distance: Distance) -> String {
+    format!("{TOLERANCE} {distance}")
+}
+
+/// `--empty NULL --empty="-"`. After the sign of equality a word can begin with a hyphen.
+pub fn empty_words<'a>(words: impl Iterator<Item = &'a str>) -> String {
+    let all = words.map(|word| match word.strip_prefix('-') {
+        Some(rest) if can_be_copied(rest.trim_start_matches('-')) => format!("{EMPTY}=\"{word}\""),
+        _ => option(EMPTY, &[word]),
+    });
+    all.collect::<Vec<_>>().join(" ")
+}
+
 /// `--key "Product code"`. A file from somebody else can have a column called `$(...)`, and a
 /// terminal would run what is inside. Such a name is never put into something to copy.
 fn option(option: &str, names: &[&str]) -> String {
     let mut text = option.to_owned();
     if !names.iter().all(|name| can_be_copied(name)) {
-        let one = if names.len() == 1 {
-            "with this name"
-        } else {
-            "with these two names"
+        let one = match names {
+            [_] if option == EMPTY => "with this word",
+            [_] => "with this name",
+            _ => "with these two names",
         };
         return format!("{text} {one}, written the way your terminal wants it");
     }
@@ -54,6 +69,15 @@ mod tests {
             same_column("Price, net", "\u{142}\u{F3}d\u{17C}"),
             "--same-column \"Price, net\" \u{142}\u{F3}d\u{17C}"
         );
+    }
+
+    #[test]
+    fn a_word_for_an_empty_cell_can_begin_with_a_hyphen() {
+        let said = empty_words(["NULL", "n/a", "-", "--"].into_iter());
+        let expected = r#"--empty NULL --empty "n/a" --empty="-" --empty="--""#;
+        assert_eq!(said, expected);
+        let said = empty_words(["-$(calc)"].into_iter());
+        assert!(!said.contains("calc"), "{said}");
     }
 
     #[test]

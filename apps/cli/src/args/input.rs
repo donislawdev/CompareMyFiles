@@ -1,8 +1,11 @@
-//! What the person says about how the files are written.
+//! What the person says about how the files are written, and about what counts as the same.
 
-use compare_engine::{DateOrder, DecimalSign, Encoding, InputSpec, Notation, can_separate};
+use compare_engine::{
+    Allowed, CompareSpec, DateOrder, DecimalSign, Distance, Encoding, InputSpec, Notation,
+    can_separate,
+};
 
-use super::{DATES, DECIMAL, Mistake, SEPARATOR};
+use super::{DATES, DECIMAL, EMPTY, IGNORE_CASE, Mistake, SEPARATOR, TOLERANCE};
 
 /// Signs that are hard to type, or that a terminal takes for itself.
 pub const SIGNS: [(&str, u8); 5] = [
@@ -55,9 +58,33 @@ pub fn set(
     Ok(())
 }
 
-/// With `--exact` nothing is read as a number or a date, so an answer about them is a mistake.
-pub fn not_with_exact(notation: &Notation) -> Vec<Mistake> {
+/// Differences that count as the same value.
+pub fn allow(allowed: &mut Allowed, option: &'static str, given: String) -> Result<(), Mistake> {
+    if option == EMPTY {
+        // A cell with nothing in it is empty without being told.
+        if given.trim().is_empty() {
+            return Err(Mistake::WrongValue { option, given });
+        }
+        allowed.empty_words.push(given);
+        return Ok(());
+    }
+    let Some(distance) = Distance::read(&given) else {
+        return Err(Mistake::WrongValue { option, given });
+    };
+    match allowed.distance.replace(distance) {
+        Some(_) => Err(Mistake::Twice { option }),
+        None => Ok(()),
+    }
+}
+
+/// With `--exact` only the same text is the same value, so everything that says otherwise is a
+/// mistake.
+pub fn not_with_exact(spec: &CompareSpec) -> Vec<Mistake> {
+    let (notation, allowed) = (&spec.notation, &spec.allowed);
     let given = [
+        (IGNORE_CASE, allowed.case),
+        (TOLERANCE, allowed.distance.is_some()),
+        (EMPTY, !allowed.empty_words.is_empty()),
         (DECIMAL, notation.decimal != [None; 2]),
         (DATES, notation.dates != [None; 2]),
     ];

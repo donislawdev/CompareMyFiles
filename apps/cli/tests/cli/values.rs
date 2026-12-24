@@ -39,8 +39,15 @@ Rows matched by: 'Id'. Columns compared: 3.
 
 1 changed   2 written differently   0 the same
 0 only in the first file   0 only in the second file
-'Price' has the same value written differently in 2 rows, such as '1 234,50 PLN' and '1,234.50'
-'Sold' has the same value written differently in 3 rows, such as '03.04.2026' and '2026-04-03'
+
+What changed
+  'Price' in 1 row: another value, such as '7,10 PLN' and '7.20'
+
+Only written differently
+  'Sold' in 3 rows: the same date written in another way, such as '03.04.2026' and '2026-04-03'
+  'Price' in 2 rows: the same number written in another way, such as '1 234,50 PLN' and '1,234.50'
+
+A row can have more than one cause, so these numbers can add up to more than the ones above.
 
 Notes
   pl.csv: read as values separated by semicolon.
@@ -75,7 +82,7 @@ fn many_columns_written_differently_do_not_fill_the_screen() {
     let lines = said.out.lines();
     let examples = lines.filter(|line| line.contains("such as '2,50' and '2.5'"));
     assert_eq!(examples.count(), 10, "{}", said.out);
-    let rest = "\nThe same goes for 2 more columns\n";
+    let rest = "\n  and 2 more causes\n";
     assert!(said.out.contains(rest), "{}", said.out);
 }
 

@@ -8,6 +8,8 @@ pub struct Profile {
     numbers: [bool; 2],
     dates: [bool; 2],
     pub currency: Option<Currency>,
+    /// The most decimals of a number here, in both notations.
+    pub decimals: [i64; 2],
 }
 
 impl Profile {
@@ -15,13 +17,15 @@ impl Profile {
         numbers: [true; 2],
         dates: [true; 2],
         currency: None,
+        decimals: [0; 2],
     };
 
     /// Nothing here is a number or a date.
-    pub const TEXT: Self = Self {
+    const TEXT: Self = Self {
         numbers: [false; 2],
         dates: [false; 2],
         currency: None,
+        decimals: [0; 2],
     };
 
     /// A word without a digit, such as `none`, says nothing. Anything else with a digit that is
@@ -40,6 +44,9 @@ impl Profile {
         *other = [false; 2];
         for notation in NOTATIONS {
             kept[notation] &= value.fits(notation);
+        }
+        for (most, decimals) in self.decimals.iter_mut().zip(value.decimals()) {
+            *most = decimals.max(*most);
         }
         if let Some(currency) = value.currency() {
             // Amounts in different money are not one kind of number.

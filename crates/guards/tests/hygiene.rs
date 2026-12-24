@@ -77,11 +77,15 @@ const POLISH: [&str; 40] = [
 ];
 
 /// Files with Polish words on purpose.
-const WITH_POLISH: [(&str, &str); 3] = [
+const WITH_POLISH: [(&str, &str); 4] = [
     ("_typos.toml", "lets the words of the next one through"),
     (
         "apps/ui/test/texts.test.tsx",
         "tests plural forms on a language with three of them",
+    ),
+    (
+        "crates/core/src/empty_word.rs",
+        "knows how Polish programs and people call an empty cell",
     ),
     ("crates/guards/tests/hygiene.rs", "this list"),
 ];

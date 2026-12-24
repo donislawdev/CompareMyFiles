@@ -1,7 +1,8 @@
 //! What the engine finds out itself: the key and the columns with another name.
 
 use compare_engine::{
-    ColumnPair, CompareSpec, Comparison, KeyGuess, Notation, Outcome, PlanProblem, Renamed, Stop,
+    Allowed, ColumnPair, CompareSpec, Comparison, KeyGuess, Notation, Outcome, PlanProblem,
+    Renamed, Stop,
 };
 use proptest::prelude::*;
 
@@ -16,6 +17,7 @@ fn settings(key: &[&str], same_columns: &[[&str; 2]]) -> CompareSpec {
             .map(|names| names.map(str::to_owned))
             .collect(),
         notation: Notation::default(),
+        allowed: Allowed::default(),
     }
 }
 

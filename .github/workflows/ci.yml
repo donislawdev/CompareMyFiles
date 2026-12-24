@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 # A newer push ends the run of the older one, on main too: the newer one checks the same code and
-# more. Otherwise old runs keep waiting for a macOS runner, which can take longer than all the rest.
+# more.
 concurrency:
   group: build-and-test-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -19,7 +19,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # macOS is checked every week and when somebody starts this by hand. Its runners can take
+        # longer to come than all the rest takes, or never come, and a change would wait for them.
+        os: >-
+          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && '["ubuntu-24.04", "windows-latest", "macos-latest"]'
+          || '["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

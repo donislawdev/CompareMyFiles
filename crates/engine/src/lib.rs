@@ -7,9 +7,10 @@
 mod work;
 
 pub use compare_core::{
-    ColumnPair, CompareSpec, Count, DateOrder, DecimalSign, KeyGuess, Kind, Ledger, Lines, Matches,
-    Notation, Note, Plan, PlanProblem, ReadProblem, Renamed, Rewritten, RowState, Side, Step,
-    Table, Unbalanced, Unclear, ValueKind, is_same_name,
+    Allowed, Cause, ColumnPair, CompareSpec, Count, DateOrder, DecimalSign, Detail, Distance,
+    KeyGuess, Kind, Ledger, Lines, Matches, Notation, Note, Plan, PlanProblem, ReadProblem, Reason,
+    Reasons, Renamed, RowState, Side, Step, Table, Unbalanced, Unclear, ValueKind, is_hidden,
+    is_same_name,
 };
 pub use compare_formats::{Encoding, InputSpec, Layout, can_separate};
 use compare_formats::{Reader, Survey};

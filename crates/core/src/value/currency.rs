@@ -1,7 +1,6 @@
 //! The money a number is an amount of.
 
-/// Every way to write one currency. A sign that several countries use stands only for itself. The
-/// first one that fits counts, so `R$` stands before `$`.
+/// Every way to write one currency. A sign that several countries use stands only for itself.
 const CURRENCIES: [&[&str]; 22] = [
     &["z\u{142}", "PLN"],
     &["\u{20AC}", "EUR"],
@@ -27,35 +26,69 @@ const CURRENCIES: [&[&str]; 22] = [
     &["AUD"],
 ];
 
+/// The same names as numbers, because this list is looked through for every text with a digit.
+const PACKED: [[u32; 3]; CURRENCIES.len()] = {
+    let mut all = [[0; 3]; CURRENCIES.len()];
+    let mut currency = 0;
+    while currency < all.len() {
+        let mut name = 0;
+        while name < CURRENCIES[currency].len() {
+            all[currency][name] = packed(CURRENCIES[currency][name]);
+            name += 1;
+        }
+        currency += 1;
+    }
+    all
+};
+
+/// The bytes of a name in one number, small and capital letters alike. The number is 0 when the
+/// name is empty or too long to be one of a currency.
+const fn packed(name: &str) -> u32 {
+    let bytes = name.as_bytes();
+    if bytes.len() > size_of::<u32>() {
+        return 0;
+    }
+    let mut all = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        all = all << 8 | bytes[index].to_ascii_lowercase() as u32;
+        index += 1;
+    }
+    all
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Currency(usize);
 
 impl Currency {
     /// The currency written before the number, and the rest.
     pub fn before(text: &str) -> Option<(Self, &str)> {
-        find(|name| Some((text.get(..name.len())?, text.get(name.len()..)?)))
+        let rest = text.trim_start_matches(is_in_name);
+        let currency = Self::find(&text[..text.len() - rest.len()])?;
+        Some((currency, rest.trim()))
     }
 
     /// The currency written after the number, and the rest.
     pub fn after(text: &str) -> Option<(Self, &str)> {
-        find(|name| {
-            let start = text.len().checked_sub(name.len())?;
-            Some((text.get(start..)?, text.get(..start)?))
-        })
+        let rest = text.trim_end_matches(is_in_name);
+        let currency = Self::find(&text[rest.len()..])?;
+        Some((currency, rest.trim()))
+    }
+
+    fn find(name: &str) -> Option<Self> {
+        let name = packed(name);
+        if name == 0 {
+            return None;
+        }
+        let mut all = PACKED.iter();
+        all.position(|names| names.contains(&name)).map(Self)
     }
 }
 
-/// `cut` splits off as many bytes as a name has.
-fn find<'a>(cut: impl Fn(&str) -> Option<(&'a str, &'a str)>) -> Option<(Currency, &'a str)> {
-    let mut names = CURRENCIES
-        .iter()
-        .enumerate()
-        .flat_map(|(currency, names)| names.iter().map(move |name| (currency, *name)));
-    names.find_map(|(currency, name)| {
-        let (part, rest) = cut(name)?;
-        part.eq_ignore_ascii_case(name)
-            .then_some((Currency(currency), rest.trim()))
-    })
+/// Everything but what a number is written with.
+fn is_in_name(sign: char) -> bool {
+    let is_of_number = matches!(sign, '0'..='9' | '.' | ',' | '-' | '+' | '\u{2212}');
+    !is_of_number && !sign.is_whitespace()
 }
 
 #[cfg(test)]
@@ -67,6 +100,7 @@ mod tests {
     fn every_currency_is_known_on_both_sides_of_a_number() {
         for (currency, names) in CURRENCIES.iter().enumerate() {
             for name in *names {
+                assert_ne!(packed(name), 0, "{name}");
                 let expected = Some((Currency(currency), "5"));
                 assert_eq!(Currency::before(&format!("{name} 5")), expected, "{name} 5");
                 assert_eq!(Currency::after(&format!("5 {name}")), expected, "5 {name}");

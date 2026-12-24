@@ -4,6 +4,7 @@
 //! the month first. One text often fits both, so `1,234` has two values until something else in
 //! its column shows which way it was written. Nothing is decided here.
 
+mod around;
 mod currency;
 mod date;
 mod number;
@@ -15,6 +16,7 @@ pub use number::Number;
 use number::WrittenNumber;
 
 use crate::Side;
+use crate::letters::visible;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
@@ -25,6 +27,12 @@ pub enum ValueKind {
 /// The two ways to write a number or a date, by their place in every pair of answers here: the
 /// decimal point or the day comes first, the decimal comma or the month second.
 pub const NOTATIONS: [usize; 2] = [0, 1];
+
+/// What a database writes for no date, alone or before a time.
+pub const NO_DATE: &str = "0000-00-00";
+
+/// More letters than this are never a number or a date: `USD`, `10:00Z`, `1.5E+10 PLN`.
+const LETTERS: usize = 4;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Value {
@@ -41,9 +49,10 @@ pub enum Exact {
 
 impl Value {
     pub fn read(text: &str) -> Option<Self> {
-        let text = text.trim();
+        let text = visible(text);
         // Most texts end here, because they are words.
-        if !has_digit(text) {
+        let letters = text.bytes().filter(u8::is_ascii_alphabetic);
+        if !has_digit(text) || letters.take(LETTERS + 1).count() > LETTERS {
             return None;
         }
         let date = || WrittenDate::read(text).map(Self::Date);
@@ -97,6 +106,51 @@ impl Value {
         }
     }
 
+    /// How many decimals the number is written with in both notations.
+    pub const fn decimals(&self) -> [i64; 2] {
+        match self {
+            Self::Number(number) => number.decimals,
+            Self::Date(_) => [0; 2],
+        }
+    }
+
+    /// The ways to read two numbers so that they are not further apart than this.
+    pub fn near(&self, other: &Self, distance: Number) -> Ways {
+        Ways::where_true(|a, b| match (self.exact(a), other.exact(b)) {
+            (Some(Exact::Number(one)), Some(Exact::Number(two))) => one.is_within(two, distance),
+            _ => false,
+        })
+    }
+
+    /// Whether `short` is this number with only so many decimals.
+    pub fn is_rounded(&self, way: usize, short: &Self, way_of_short: usize, decimals: i64) -> bool {
+        match (self, short.exact(way_of_short)) {
+            (Self::Number(long), Some(Exact::Number(short))) => {
+                long.is_rounded(way, short, decimals)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `short` is this number with zeros in place of its last digits.
+    pub fn is_cut(&self, way: usize, short: &Self, way_of_short: usize) -> bool {
+        match (self, short) {
+            (Self::Number(long), Self::Number(short)) => long.is_cut(way, short, way_of_short),
+            _ => false,
+        }
+    }
+
+    /// Whether two different numbers can be one that lost its last digits in one of the files.
+    /// The column decides about it.
+    pub fn may_be_shortened(&self, other: &Self) -> bool {
+        let is_short = |short: &Self, long: &Self| {
+            let written = short.decimals();
+            let is_rounded = |a: usize, b: usize| long.is_rounded(b, short, a, written[a]);
+            !Ways::where_true(|a, b| is_rounded(a, b) || long.is_cut(b, short, a)).is_empty()
+        };
+        is_short(self, other) || is_short(other, self)
+    }
+
     /// The ways to read this text and one of the other file as the same value.
     pub fn ways(&self, other: &Self) -> Ways {
         match (self, other) {
@@ -113,11 +167,12 @@ impl Value {
 
 /// Whether there is anything to read in this text. A word such as `none` is neither a number
 /// nor a code, so it says nothing about its column. Neither does an Excel error, and one of them
-/// has a zero in every language: `#DIV/0!`, `#DZIEL/0!`.
+/// has a zero in every language: `#DIV/0!`, `#DZIEL/0!`. A database writes `0000-00-00` for no
+/// date.
 pub fn has_digit(text: &str) -> bool {
     let is_any = |text: &str| text.bytes().any(|byte| byte.is_ascii_digit());
     let error = text.strip_prefix('#').and_then(|t| t.strip_suffix("/0!"));
-    is_any(error.unwrap_or(text))
+    is_any(error.unwrap_or(text)) && !text.starts_with(NO_DATE)
 }
 
 /// The ways in which two texts are one value.
@@ -166,6 +221,10 @@ impl Ways {
             .into_iter()
             .flat_map(|a| NOTATIONS.map(|b| [a, b]));
         pairs.filter(move |[first, second]| self.has(*first, *second))
+    }
+
+    pub const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     /// Those of them where this file has this notation.

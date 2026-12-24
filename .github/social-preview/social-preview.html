@@ -6,7 +6,7 @@
     <style>
       * { box-sizing: border-box; margin: 0; }
       body {
-        width: 1280px; height: 640px; overflow: hidden; padding: 52px 56px 0 64px;
+        width: 1280px; height: 640px; overflow: hidden; padding: 34px 56px 0 64px;
         display: grid; grid-template-columns: 560px 560px; column-gap: 40px;
         background: radial-gradient(900px 520px at 100% 0, #33261a 0, #1b1a1b 60%, #161618 100%);
         color: #f4f1ec; font: 400 20px/1.45 Inter, sans-serif;
@@ -17,7 +17,7 @@
         font-size: 14px; padding: 5px 12px; border-radius: 99px;
         color: #ffc27a; background: #46311b; border: 1px solid #8a5a24;
       }
-      h1 { margin-top: 30px; font-size: 55px; line-height: 1.14; letter-spacing: -1.4px; }
+      h1 { margin-top: 42px; font-size: 55px; line-height: 1.14; letter-spacing: -1.4px; }
       h1 b { color: #ffa53d; display: block; white-space: nowrap; }
       .lead { margin-top: 20px; font-size: 21px; color: #c9c4bc; }
       ul { margin-top: 22px; padding: 0; list-style: none; }
@@ -25,15 +25,15 @@
       li::before { content: ""; position: absolute; left: 0; top: 9px; width: 8px; height: 8px; background: #ffa53d; border-radius: 2px; }
       li b { color: #f4f1ec; }
       .foot { margin-top: 28px; font-size: 16px; color: #a39d94; }
-      pre { font: 400 15.5px/1.55 "IBM Plex Mono", monospace; }
+      pre { font: 400 15px/1.45 "IBM Plex Mono", monospace; }
       .card { background: #212023; border: 1px solid #3a3738; border-radius: 12px; overflow: hidden; }
-      .card h2 { font: 600 14.5px/1 "IBM Plex Mono", monospace; padding: 12px 16px; background: #2a282b; border-bottom: 1px solid #3a3738; }
-      .card pre { padding: 11px 16px 13px; color: #b9b4ad; }
+      .card h2 { font: 600 14.5px/1 "IBM Plex Mono", monospace; padding: 10px 16px; background: #2a282b; border-bottom: 1px solid #3a3738; }
+      .card pre { padding: 9px 16px 11px; color: #b9b4ad; }
       .files { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-      .says { margin-top: 16px; }
-      .says pre { color: #ded9d1; font-size: 15.5px; }
+      .says { margin-top: 14px; }
+      .says pre { color: #ded9d1; font-size: 14px; line-height: 1.42; white-space: pre-wrap; }
       mark { background: #6a4213; color: #ffd6a3; border-radius: 3px; }
-      .note { margin-top: 12px; font-size: 15px; color: #a39d94; }
+      .note { margin-top: 9px; font-size: 14px; color: #a39d94; }
     </style>
   </head>
   <body>
@@ -45,8 +45,8 @@
       <h1>Two files.<b>What really changed?</b></h1>
       <p class="lead">Another order, another separator, another program.<br />Only the real differences count.</p>
       <ul>
-        <li><b>Rows matched by a key</b> - the order does not matter</li>
-        <li><b>Separator and encoding</b> - found out for you</li>
+        <li><b>Rows matched by a key</b> - their order does not matter</li>
+        <li><b>Every difference says why</b> - rounded, cut off, an extra space</li>
         <li><b>Nothing skipped in silence</b> - what could not be read is named</li>
         <li><b>Your files stay yours</b> - only read, never sent anywhere</li>
       </ul>
@@ -58,30 +58,34 @@
           <h2>prices-may.csv</h2>
           <pre id="first">SKU,Name,Price,Stock
 A-100,Desk lamp,<mark>19.90</mark>,14
-A-101,Desk chair,129.00,<mark>3</mark>
+A-101,Desk chair,129.00,3
 A-102,Notebook A5,2.49,250
 <mark>A-103,Monitor arm,54.00,9</mark>
-A-104,Whiteboard,39.50,6
-A-105,Cable tray,12.00,31</pre>
+A-104,Whiteboard,39.50,6</pre>
         </div>
         <div class="card">
           <h2>prices-june.csv</h2>
           <pre id="second">SKU;Name;Price;Stock
-A-105;Cable tray;12.00;31
-A-100;Desk lamp;<mark>21.90</mark>;14
-A-101;Desk chair;129.00;<mark>0</mark>
-A-102;Notebook A5;2.49;250
-A-104;Whiteboard;39.50;6
-<mark>A-106;Footrest;24.00;12</mark></pre>
+A-104;Whiteboard;39,50;6
+A-100;Desk lamp;<mark>21,90</mark>;14
+A-102;Notebook A5;2,49;250
+A-101;Desk chair;129,00;3
+<mark>A-106;Footrest;24,00;12</mark></pre>
         </div>
       </div>
       <div class="card says">
         <h2>$ compare-my-files prices-may.csv prices-june.csv --key SKU</h2>
-        <pre id="says">prices-may.csv (6 rows)  prices-june.csv (6 rows)
+        <pre id="says">prices-may.csv (5 rows)  prices-june.csv (5 rows)
 Rows matched by: 'SKU'. Columns compared: 3.
 
-<mark>2 changed</mark>   3 the same
+<mark>1 changed</mark>   3 written differently   0 the same
 <mark>1 only in the first file</mark>   <mark>1 only in the second file</mark>
+
+What changed
+  'Price' in 1 row: another value, such as '19.90' and '21,90'
+
+Only written differently
+  'Price' in 3 rows: the same number written in another way, such as '129.00' and '129,00'
 
 Notes
   prices-june.csv: read as values separated by semicolon.</pre>
