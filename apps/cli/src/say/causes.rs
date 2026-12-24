@@ -66,7 +66,7 @@ impl About<'_> {
         let why: Vec<String> = reasons
             .map(|(reason, shown)| self.why(cause, reason, shown))
             .collect();
-        let place = if self.outcome.plan.is_list {
+        let place = if self.outcome.plan.is_list() {
             count(cause.rows, "item", "items")
         } else {
             let [column, _] = names_of(self.tables, cause.pair);

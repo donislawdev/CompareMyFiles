@@ -139,6 +139,9 @@ pub enum PlanProblem {
         name: String,
     },
     Unclear(Unclear),
+    /// Rows are matched by their order, and no column is in both files, so there is nothing to
+    /// compare.
+    NothingInCommon,
     /// Words for an empty cell or a tolerance were given for two lists.
     OnlyForTables,
 }

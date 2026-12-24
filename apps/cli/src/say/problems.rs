@@ -10,7 +10,7 @@ use compare_engine::{
 };
 
 use super::{OUR_MISTAKE, command, list, partnered, sign, visible};
-use crate::args::{EMPTY, LIST, SAME_COLUMN, TOLERANCE};
+use crate::args::{EMPTY, IN_ORDER, KEY, LIST, SAME_COLUMN, TOLERANCE};
 use crate::closest::closest;
 
 /// The system answers in its own language, so our sentence goes first.
@@ -94,7 +94,7 @@ pub fn wrong_settings(names: &[String; 2], refusal: &Refusal) -> String {
             PlanProblem::UnknownColumn { side, .. } | PlanProblem::UnclearColumn { side, .. } => {
                 show[side.index()] = true;
             }
-            PlanProblem::NoKey { .. } => show = [true; 2],
+            PlanProblem::NoKey { .. } | PlanProblem::NothingInCommon => show = [true; 2],
             PlanProblem::RepeatedKey { .. }
             | PlanProblem::RepeatedColumn { .. }
             | PlanProblem::UnclearKey { .. }
@@ -127,6 +127,11 @@ fn wrong_setting(
         PlanProblem::OnlyForTables => format!(
             "error: '{TOLERANCE}' and '{EMPTY}' are for the values of a table, and these files are \
              lists: they have one value in each line. Leave these options out."
+        ),
+        PlanProblem::NothingInCommon => format!(
+            "error: no column is in both files, so there is nothing to compare. The first line of \
+             a table has to have the names of its columns. If a column only has another name in \
+             the second file, give both names after {SAME_COLUMN}, the one in the first file first."
         ),
         PlanProblem::NoKey { best, renamed } => no_key(names, tables, *best, *renamed),
         PlanProblem::UnknownColumn { side, name } => {
@@ -215,8 +220,12 @@ fn no_key(
         )
         .expect("text in memory");
     }
-    text + "\nTo choose the column yourself, add --key with its name. When only several columns \
-            together tell the rows apart, give --key for each of them."
+    let own_choice = format!(
+        "\nTo choose the column yourself, add {KEY} with its name. When only several columns \
+         together tell the rows apart, give {KEY} for each of them.\nIf the rows stand in the same \
+         order in both files, {IN_ORDER} matches them without such a column."
+    );
+    text + &own_choice
 }
 
 /// Whether the first lines look like anything but the headers of two similar tables. In a very wide

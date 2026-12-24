@@ -5,7 +5,7 @@ use std::path::Path;
 
 use compare_engine::{
     ColumnPair, CompareSpec, DateOrder, DecimalSign, InputSpec, Notation, Outcome, PlanProblem,
-    RowState, Unclear, ValueKind,
+    RowState, RowsBy, Unclear, ValueKind,
 };
 
 use crate::support::{both, finish, pair};
@@ -22,7 +22,7 @@ pub fn compare(
     spec: CompareSpec,
 ) -> Result<Outcome, Vec<PlanProblem>> {
     let spec = CompareSpec {
-        key: vec!["k".to_owned()],
+        rows: RowsBy::Key(vec!["k".to_owned()]),
         ..spec
     };
     let text = |values: &[&str]| {
@@ -267,7 +267,7 @@ fn the_rest_of_the_file_and_the_other_file_can_answer_together() {
     let notation = |first: &str, second: &str| {
         let files = pair(first, second);
         let spec = CompareSpec {
-            key: vec!["k".to_owned()],
+            rows: RowsBy::Key(vec!["k".to_owned()]),
             ..CompareSpec::default()
         };
         let outcome = finish(&files, &spec).ok()?;

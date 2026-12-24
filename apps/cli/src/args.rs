@@ -4,7 +4,7 @@ mod input;
 
 use std::ffi::OsString;
 
-use compare_engine::{CompareSpec, InputSpec};
+use compare_engine::{CompareSpec, InputSpec, RowsBy};
 
 use crate::closest::closest;
 pub use input::{GROUPS, Group, SIGNS};
@@ -46,6 +46,8 @@ pub enum Mistake {
     Twice { option: &'static str },
     /// What counts as the same value next to `--exact`, for which only the same text does.
     NotWithExact { option: &'static str },
+    /// Two answers to what the rows are matched by.
+    KeyAndOrder,
     /// Something about the columns of a table next to `--list`.
     NotWithList { option: &'static str },
     /// Both files are to come from standard input, which has only one end.
@@ -59,6 +61,7 @@ pub enum Mistake {
 }
 
 pub const KEY: &str = "--key";
+pub const IN_ORDER: &str = "--in-order";
 pub const SAME_COLUMN: &str = "--same-column";
 pub const SEPARATOR: &str = "--separator";
 pub const ENCODING: &str = "--encoding";
@@ -76,8 +79,9 @@ const LICENSE: &str = "--license";
 /// In place of a file: what another program writes, or what somebody pastes.
 pub const STANDARD_INPUT: &str = "-";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 16] = [
+pub const OPTIONS: [&str; 17] = [
     KEY,
+    IN_ORDER,
     SAME_COLUMN,
     LIST,
     ITEMS,
@@ -176,6 +180,7 @@ impl Seen {
     fn from(args: Vec<OsString>) -> Self {
         let mut seen = Self::default();
         let mut args = args.into_iter().peekable();
+        let mut in_order = false;
         while let Some(arg) = args.next() {
             let text = arg.to_string_lossy();
             let (name, joined) = match text.split_once('=') {
@@ -205,6 +210,7 @@ impl Seen {
             }
             match &*text {
                 "--help" | "-h" => seen.help = true,
+                IN_ORDER => in_order = true,
                 EXACT => seen.spec.notation.exact = true,
                 IGNORE_CASE => seen.spec.allowed.case = true,
                 IGNORE_ZEROS => seen.spec.allowed.zeros = true,
@@ -224,13 +230,20 @@ impl Seen {
                 _ => seen.file(arg),
             }
         }
+        if in_order && !seen.spec.rows.key().is_empty() {
+            seen.mistakes.push(Mistake::KeyAndOrder);
+        } else if in_order {
+            seen.spec.rows = RowsBy::Order;
+        }
         seen
     }
 
     fn value(&mut self, option: &'static str, value: Result<String, OsString>) {
         let answer = match value {
             Ok(name) if option == KEY => {
-                self.spec.key.push(name);
+                if let RowsBy::Key(names) = &mut self.spec.rows {
+                    names.push(name);
+                }
                 Ok(())
             }
             Ok(value) if option == ITEMS => input::group(&mut self.items, value),

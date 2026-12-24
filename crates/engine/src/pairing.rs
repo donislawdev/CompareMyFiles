@@ -1,16 +1,19 @@
 //! Finding which row of one file belongs to which row of the other.
 
 use compare_core::{
-    HabitSearch, KeySearch, KeyValues, Matcher, Matches, NearSearch, Plan, Side, Step, Table,
+    HabitSearch, KeySearch, KeyValues, MatchedBy, Matcher, Matches, NearSearch, OrderMatcher, Plan,
+    Side, Step, Table,
 };
 
 use crate::Stop;
-use crate::task::{ROWS_IN_STEP, Task};
+use crate::task::{CELLS_IN_STEP, ROWS_IN_STEP, Task};
 
 /// When not even one row in this many finds a partner, the key the person gave is doubtful.
 const FEW: usize = 10;
 
 pub enum Pairing {
+    /// Without a key, by the order of the rows.
+    InOrder(Box<OrderMatcher>),
     ByText(Box<Matcher>),
     /// Keys without a partner may be numbers or dates written in another way.
     KeyValues(Matches, Box<KeyValues>),
@@ -29,12 +32,21 @@ pub enum Pairing {
 
 impl Pairing {
     pub fn new(task: &Task, plan: &Plan) -> Self {
-        Self::ByText(Box::new(Matcher::new(task.sides(plan))))
+        let sides = task.sides(plan);
+        if plan.by == MatchedBy::Order {
+            Self::InOrder(Box::new(OrderMatcher::new(sides)))
+        } else {
+            Self::ByText(Box::new(Matcher::new(sides)))
+        }
     }
 
     /// Does a piece of the work, until it is `Done`.
     pub fn step(self, task: &mut Task, plan: &mut Plan) -> Result<Self, Stop> {
         Ok(match self {
+            Self::InOrder(mut matcher) => match matcher.step(task.sides(plan), CELLS_IN_STEP) {
+                Step::More => Self::InOrder(matcher),
+                Step::Done => Self::Done(matcher.finish()),
+            },
             Self::ByText(matcher) => by_text(task, plan, matcher),
             Self::KeyValues(matches, keys) => read_keys(task, plan, matches, keys),
             Self::Habits(matches, search) => match task.ask_the_rest(plan, search)? {
@@ -152,7 +164,7 @@ fn loosely(task: &mut Task, plan: &Plan, mut matcher: Box<Matcher>) -> Pairing {
 fn matched(task: &Task, plan: &Plan, matches: Matches) -> Pairing {
     let tables = task.both();
     let [first, second] = tables.map(Table::rows);
-    if plan.key_is_chosen || matches.pairs() >= first.min(second).div_ceil(FEW) {
+    if plan.by == MatchedBy::ChosenKey || matches.pairs() >= first.min(second).div_ceil(FEW) {
         return Pairing::Done(matches);
     }
     let mut pairs = plan.key.clone();

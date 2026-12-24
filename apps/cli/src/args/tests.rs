@@ -12,7 +12,7 @@ fn compare(files: [&str; 2], key: &[&str]) -> Result<Request, Vec<Mistake>> {
         files: files.map(OsString::from),
         inputs: [InputSpec::default(); 2],
         spec: CompareSpec {
-            key,
+            rows: RowsBy::Key(key),
             ..CompareSpec::default()
         },
         items: None,
@@ -267,9 +267,28 @@ fn lists_have_options_of_their_own() {
     assert_eq!(twice, Err(vec![Mistake::Twice { option: ITEMS }]));
 }
 
+#[test]
+fn rows_are_matched_by_a_key_or_by_their_order() {
+    let by_order = pair(&["a", "b", IN_ORDER, "--same-column", "c", "d"]).expect("correct");
+    assert_eq!(by_order.spec.rows, RowsBy::Order);
+    for args in [
+        &["a", "b", "--key=x", IN_ORDER, "--key=y"][..],
+        &["a", "b", IN_ORDER, IN_ORDER, "--key", "x"],
+    ] {
+        assert_eq!(ask(args), Err(vec![Mistake::KeyAndOrder]));
+    }
+    let list = ask(&["a", "b", IN_ORDER, LIST]);
+    let expected = Mistake::NotWithList { option: IN_ORDER };
+    assert_eq!(list, Err(vec![expected]));
+    assert_eq!(
+        ask(&["a", "b", "--order"]),
+        Err(vec![unknown("--order", None)])
+    );
+}
+
 /// A plain second reading of the arguments: every word is either a mark or ends up somewhere.
 fn words(files: &[OsString; 2], spec: &CompareSpec) -> usize {
-    files.len() + spec.key.len() + spec.same_columns.len() * 2
+    files.len() + spec.rows.key().len() + spec.same_columns.len() * 2
 }
 
 proptest! {
@@ -281,7 +300,7 @@ proptest! {
             Just("--same-column".to_owned()), Just("--exact".to_owned()),
             Just("--decimal=point".to_owned()), Just("--dates=second=day-first".to_owned()),
             Just(LIST.to_owned()), Just("--items=both".to_owned()), Just("-".to_owned()),
-            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
+            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), Just(IN_ORDER.to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
         ],
         0..9,
     )) {
@@ -291,7 +310,7 @@ proptest! {
                 let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
                 let options = [
                     "--key", SAME_COLUMN, EXACT, IGNORE_CASE, "--decimal=point", "--dates=second=day-first",
-                    LIST, "--items=both", IGNORE_ZEROS,
+                    LIST, "--items=both", IGNORE_ZEROS, IN_ORDER,
                 ];
                 let is_option = |arg: &&String| {
                     options.contains(&arg.as_str())

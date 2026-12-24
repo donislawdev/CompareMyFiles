@@ -1,14 +1,14 @@
 //! The result of a comparison.
 
-use compare_engine::{ColumnPair, Comparison, Outcome, Table, is_same_name};
+use compare_engine::{ColumnPair, Comparison, MatchedBy, Outcome, Table, is_same_name};
 
-use crate::args::EXACT;
+use crate::args::{EXACT, KEY};
 
 use super::causes::causes;
 use super::lists::lists;
 use super::near::near_keys;
 use super::notes::{line, notes};
-use super::{FILES, command, list, names_of, rows, visible};
+use super::{FILES, command, count, list, names_of, rows, visible};
 
 pub fn result(
     names: &[String; 2],
@@ -19,7 +19,7 @@ pub fn result(
     if let Some(items) = &outcome.items {
         return lists(names, comparison, outcome, items, one_file);
     }
-    let Outcome { plan, ledger, .. } = outcome;
+    let ledger = &outcome.ledger;
     let tables = outcome.tables.each_ref();
     let [first, second] = ledger.files;
     let how = matched_by(tables, outcome);
@@ -41,22 +41,8 @@ pub fn result(
         first.alone,
         second.alone,
     );
-    for (i, alone) in plan
-        .alone
-        .iter()
-        .enumerate()
-        .filter(|(_, alone)| !alone.is_empty())
-    {
-        let alone = list(
-            alone
-                .iter()
-                .map(|&column| tables[i].names()[column].as_str()),
-        );
-        line(
-            &mut text,
-            &format!("Columns only in the {} file: {alone}", FILES[i]),
-        );
-    }
+    let below = moved(outcome).into_iter().chain(only_in_one(outcome));
+    below.for_each(|said| line(&mut text, &said));
     for renamed in &outcome.renamed {
         let [first, second] = names_of(tables, renamed.pair);
         let hint = format!(
@@ -90,6 +76,31 @@ pub fn result(
     text
 }
 
+/// Rows that would look as if they were missing.
+fn moved(outcome: &Outcome) -> Option<String> {
+    let found = outcome.matches.in_order.filter(|found| found.moved > 0)?;
+    Some(format!(
+        "{}, but in another place, so both of these numbers count {}. To match rows wherever they \
+         stand, use {KEY}.",
+        count(
+            found.moved,
+            "row is in both files",
+            "rows are in both files"
+        ),
+        if found.moved == 1 { "it" } else { "them" }
+    ))
+}
+
+/// Columns that only one of the files has.
+fn only_in_one(outcome: &Outcome) -> impl Iterator<Item = String> {
+    let all = outcome.plan.alone.iter().zip(&outcome.tables).zip(FILES);
+    let some = all.filter(|((alone, _), _)| !alone.is_empty());
+    some.map(|((alone, table), file)| {
+        let names = alone.iter().map(|&column| table.names()[column].as_str());
+        format!("Columns only in the {file} file: {}", list(names))
+    })
+}
+
 /// The plan, before any number that depends on it.
 fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
     let plan = &outcome.plan;
@@ -97,6 +108,9 @@ fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
         0 => "No other column is in both files, so nothing else was compared.".to_owned(),
         columns => format!("Columns compared: {columns}."),
     };
+    if outcome.matches.in_order.is_some() {
+        return format!("Rows matched by: the order they stand in. {compared}");
+    }
     if plan.key.is_empty() {
         return format!("Every row was matched with itself. {compared}");
     }
@@ -108,7 +122,7 @@ fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
     let key = key.join(", ");
     let mut text = format!("Rows matched by: {key}. {compared}");
     if let [chosen] = plan.key[..]
-        && plan.key_is_chosen
+        && plan.by == MatchedBy::ChosenKey
     {
         let option = command::key(names_of(tables, chosen)[0]);
         text +=

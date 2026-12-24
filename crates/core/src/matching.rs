@@ -39,7 +39,7 @@ impl Matcher {
             ways,
             ..Likeness::PLAIN
         };
-        if sides.plan.is_list {
+        if sides.plan.is_list() {
             key.ignored = sides.plan.ignored();
         }
         Self::by(sides, key)
@@ -62,7 +62,7 @@ impl Matcher {
             key,
             index: HashTable::with_capacity(rows[1]),
             groups: Groups::new(rows),
-            keeps_groups: sides.plan.is_list,
+            keeps_groups: sides.plan.is_list(),
             left: rows,
             without_key: [0; 2],
             settler: Settler::new(rows[0]),
@@ -171,12 +171,11 @@ mod tests {
         };
         Plan {
             key: pairs(key),
-            key_is_chosen: false,
+            by: crate::MatchedBy::GivenKey,
             compared: pairs(compared),
             alone: [Vec::new(), Vec::new()],
             notation: crate::Notation::default(),
             allowed: crate::Allowed::default(),
-            is_list: false,
         }
     }
 

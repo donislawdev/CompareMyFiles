@@ -16,10 +16,23 @@ pub struct Matches {
     pub without_key: [usize; 2],
     /// Keys found in more than one row of a file.
     pub repeated_keys: [usize; 2],
+    /// Only for rows matched by their order.
+    pub in_order: Option<InOrder>,
     /// What made two keys the same.
     pub(crate) key: Likeness,
     /// Kept only for the one who needs them later.
     pub(crate) groups: Option<Groups>,
+}
+
+/// What is worth knowing about rows that were matched by their order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InOrder {
+    /// Pairs with less than half of their values in common. They only stand in the same place.
+    pub by_place: u64,
+    /// Rows of each file for which not every partner was tried, because it would take too long.
+    pub untried: [u64; 2],
+    /// Rows without a partner that the other file has too, but in another place.
+    pub moved: u64,
 }
 
 impl Matches {
@@ -46,6 +59,7 @@ impl Matches {
             alone,
             without_key: [0; 2],
             repeated_keys: [0; 2],
+            in_order: None,
             key: Likeness::PLAIN,
             groups: None,
         }

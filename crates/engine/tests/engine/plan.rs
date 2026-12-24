@@ -1,7 +1,8 @@
 //! What the engine finds out itself: the key and the columns with another name.
 
 use compare_engine::{
-    Allowed, ColumnPair, CompareSpec, Comparison, KeyGuess, Notation, Outcome, PlanProblem, Renamed,
+    Allowed, ColumnPair, CompareSpec, Comparison, KeyGuess, MatchedBy, Notation, Outcome,
+    PlanProblem, Renamed, RowsBy,
 };
 use proptest::prelude::*;
 
@@ -10,7 +11,7 @@ use crate::support::{finish, pair};
 fn settings(key: &[&str], same_columns: &[[&str; 2]]) -> CompareSpec {
     // Every setting is named here, so a new one does not compile until it is tested.
     CompareSpec {
-        key: key.iter().map(ToString::to_string).collect(),
+        rows: RowsBy::Key(key.iter().map(ToString::to_string).collect()),
         same_columns: same_columns
             .iter()
             .map(|names| names.map(str::to_owned))
@@ -43,8 +44,8 @@ fn a_change_under_another_name_is_found_in_two_steps() {
     let files = shop();
     let outcome = finish(&files, &settings(&[], &[])).expect("a result");
     assert_eq!(
-        (&outcome.plan.key[..], outcome.plan.key_is_chosen),
-        (&[columns(0, 0)][..], true)
+        (&outcome.plan.key[..], outcome.plan.by),
+        (&[columns(0, 0)][..], MatchedBy::ChosenKey)
     );
     assert_eq!(
         (outcome.ledger.changed, outcome.ledger.files[1].alone),
@@ -57,10 +58,8 @@ fn a_change_under_another_name_is_found_in_two_steps() {
 
     let outcome = finish(&files, &settings(&["Id"], &[["Price", "Cost"]])).expect("a result");
     assert_eq!((outcome.ledger.changed, outcome.ledger.same), (1, 29));
-    assert_eq!(
-        (outcome.renamed, outcome.plan.key_is_chosen),
-        (vec![], false)
-    );
+    assert_eq!(outcome.renamed, []);
+    assert_eq!(outcome.plan.by, MatchedBy::GivenKey);
 }
 
 #[test]

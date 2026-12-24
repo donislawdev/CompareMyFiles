@@ -15,7 +15,7 @@ use crate::groups::{NONE, number};
 use crate::sample::{spread, thinned};
 use crate::value::ways;
 use crate::{ColumnPair, KeyGuess, Matcher, Plan, Side, Sides, Step, Table};
-use counter::only_counts;
+pub use counter::only_counts;
 use scan::Scan;
 
 /// Up to this many rows the answer is exact. In a longer table so many stand for all of them.

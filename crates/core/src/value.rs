@@ -17,6 +17,7 @@ use number::WrittenNumber;
 
 use crate::Side;
 use crate::letters::visible;
+use crate::sample::hash;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
@@ -173,6 +174,37 @@ pub fn has_digit(text: &str) -> bool {
     let is_any = |text: &str| text.bytes().any(|byte| byte.is_ascii_digit());
     let error = text.strip_prefix('#').and_then(|t| t.strip_suffix("/0!"));
     is_any(error.unwrap_or(text)) && !text.starts_with(NO_DATE)
+}
+
+/// A hash of what stays of a number or a date however it is written: the digits of a number
+/// without the zeros around them, and the numbers of a date in any order.
+pub fn outline(text: &str) -> Option<u64> {
+    match Value::read(text)? {
+        Value::Number(number) => {
+            let mut readings = NOTATIONS
+                .into_iter()
+                .filter_map(|n| number.without_noise(n));
+            readings.next().map(|number| hash(&number.signed_digits()))
+        }
+        Value::Date(_) => {
+            let numbers = text.split(|sign: char| !sign.is_ascii_digit());
+            let numbers = numbers.map(|digits| digits.trim_start_matches('0'));
+            let hashes = numbers.filter(|digits| !digits.is_empty()).map(hash);
+            Some(hashes.fold(0, u64::wrapping_add))
+        }
+    }
+}
+
+/// Hashes of a number or a date read in both notations. When only one of them fits, it stands
+/// for both.
+pub fn hashes(text: &str) -> Option<[u64; 2]> {
+    let value = Value::read(text)?;
+    let hashes = NOTATIONS.map(|notation| match &value {
+        Value::Number(number) => number.without_noise(notation).map(|number| hash(&number)),
+        Value::Date(date) => date.moments[notation].map(|moment| hash(&moment)),
+    });
+    let one = hashes[0].or(hashes[1])?;
+    Some([one, hashes[1].unwrap_or(one)])
 }
 
 /// The ways in which two texts are one value.

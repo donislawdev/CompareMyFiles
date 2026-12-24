@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use compare_engine::{
     CompareSpec, Comparison, Encoding, File, InputSpec, Kind, Ledger, Note, Outcome, ReadProblem,
-    Side,
+    RowsBy, Side,
 };
 use proptest::prelude::*;
 
@@ -25,7 +25,7 @@ fn shown(file: &File) -> (Vec<String>, Vec<Vec<String>>) {
 
 fn compare(comparison: &Comparison, key: &[&str]) -> Outcome {
     let spec = CompareSpec {
-        key: key.iter().map(ToString::to_string).collect(),
+        rows: RowsBy::Key(key.iter().map(ToString::to_string).collect()),
         ..CompareSpec::default()
     };
     support::finish(comparison, &spec).expect("a result")

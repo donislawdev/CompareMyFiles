@@ -275,12 +275,11 @@ mod tests {
         };
         let plan = Plan {
             key: Vec::new(),
-            key_is_chosen: false,
+            by: crate::MatchedBy::GivenKey,
             compared: Vec::new(),
             alone: [columns(&first), columns(&second)],
             notation: Notation::default(),
             allowed: crate::Allowed::default(),
-            is_list: false,
         };
         let (tables, matches) = ([&first, &second], Matches::identical(rows));
         let mut search = RenamedSearch::new(tables, &plan, &matches);

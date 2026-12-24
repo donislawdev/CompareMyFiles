@@ -20,7 +20,8 @@ pub use result::result;
 use compare_engine::{ColumnPair, KeyGuess, Table};
 
 use crate::args::{
-    DATES, DECIMAL, EMPTY, EXACT, ITEMS, LIST, Mistake, SAME_COLUMN, SEPARATOR, SIGNS, TOLERANCE,
+    DATES, DECIMAL, EMPTY, EXACT, IN_ORDER, ITEMS, KEY, LIST, Mistake, SAME_COLUMN, SEPARATOR,
+    SIGNS, TOLERANCE,
 };
 
 pub const HELP: &str = "\
@@ -40,6 +41,8 @@ Options:
       --key COLUMN      The column that says which rows belong together, such as an ID.
                         Give it more than once when only several columns together do.
                         Without this option the program chooses a column and says which one
+      --in-order        For tables without such a column: match the rows by the order they
+                        stand in. A row that was added or removed does not spoil the others
       --same-column NAME NAME
                         One column that has two names: the name in the first file and then
                         the name in the second file
@@ -230,6 +233,14 @@ pub fn mistake(mistake: &Mistake) -> String {
         Mistake::NotWithExact { option } => format!(
             "error: '{option}' cannot be used together with '{EXACT}', which compares all values \
              letter by letter."
+        ),
+        Mistake::KeyAndOrder => format!(
+            "error: '{KEY}' and '{IN_ORDER}' cannot be used together. Rows are matched either by \
+             a key, wherever they stand, or by their order."
+        ),
+        Mistake::NotWithList { option } if *option == IN_ORDER => format!(
+            "error: '{option}' cannot be used together with '{LIST}'. The order of the items in a \
+             list does not matter: the result says which of them are only in one list."
         ),
         Mistake::NotWithList { option } => format!(
             "error: '{option}' cannot be used together with '{LIST}'. In a list every line is one \
