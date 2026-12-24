@@ -2,7 +2,7 @@
 
 use compare_engine::{DateOrder, DecimalSign, Outcome, Side, Table, Unclear, ValueKind};
 
-use super::{FILES, list, visible};
+use super::{FILES, line_word, list, visible};
 use crate::args::{DATES, DECIMAL};
 
 /// One question about all columns of a kind, because one answer is for all of them.
@@ -26,9 +26,10 @@ fn question(names: &[String; 2], tables: &[Table; 2], all: &[Unclear], example: 
     };
     let place = |side: Side| {
         let (table, row) = place(tables, example, side);
-        let text = visible(table.cell(example.pair.of(side), row));
+        let text = visible(table.text(example.pair.of(side), row));
         let line = table.line(row);
-        format!("'{text}' in line {line} of '{}'", names[side.index()])
+        let word = line_word(table);
+        format!("'{text}' in {word} {line} of '{}'", names[side.index()])
     };
     let (what, option, answers) = answers(example.kind);
     let mut text = format!(
@@ -112,7 +113,7 @@ pub fn answered(outcome: &Outcome, side: Side) -> Vec<String> {
         format!(
             "'{}'{place} can be read in two ways. It was read like the other {what} of this file, \
              which have {how}. If that is wrong, add {option} {}={other}",
-            visible(table.cell(column, row)),
+            visible(table.text(column, row)),
             FILES[i],
         )
     };

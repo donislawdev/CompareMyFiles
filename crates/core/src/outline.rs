@@ -6,12 +6,12 @@ use core::hash::{BuildHasher, Hasher};
 use foldhash::fast::FixedState;
 
 use crate::sample::hash;
-use crate::{Plan, fold, value};
+use crate::{Cell, Plan, fold, value};
 
 /// A number for the value in this cell, the same one for every way to write it, and 0 for an
 /// empty cell. Some different values share one: 100 and 1000, or 3 April and 4 March.
-pub fn outline(plan: &Plan, cell: &str) -> u64 {
-    if is_empty(plan, cell) {
+pub fn outline(plan: &Plan, cell: Cell) -> u64 {
+    if is_empty(plan, cell.text) {
         return 0;
     }
     let value = if plan.notation.exact {
@@ -19,13 +19,13 @@ pub fn outline(plan: &Plan, cell: &str) -> u64 {
     } else {
         value::outline(cell)
     };
-    value.unwrap_or_else(|| of_text(plan, cell)).max(1)
+    value.unwrap_or_else(|| of_text(plan, cell.text)).max(1)
 }
 
 /// The two values this cell can have, almost always the same one twice. Two cells have the same
 /// value when any of these is in both. An empty cell gives 0.
-pub fn values(plan: &Plan, cell: &str) -> [u64; 2] {
-    if is_empty(plan, cell) {
+pub fn values(plan: &Plan, cell: Cell) -> [u64; 2] {
+    if is_empty(plan, cell.text) {
         return [0; 2];
     }
     let hashes = if plan.notation.exact {
@@ -33,7 +33,7 @@ pub fn values(plan: &Plan, cell: &str) -> [u64; 2] {
     } else {
         value::hashes(cell)
     };
-    let hashes = hashes.unwrap_or_else(|| [of_text(plan, cell); 2]);
+    let hashes = hashes.unwrap_or_else(|| [of_text(plan, cell.text); 2]);
     hashes.map(|hash| hash.max(1))
 }
 
@@ -63,6 +63,8 @@ mod tests {
             second: 0,
         };
         let plan = Plan::of_lists(pair, &CompareSpec::default());
+        let outline = |plan: &Plan, text| outline(plan, Cell::written(text));
+        let values = |plan: &Plan, text| values(plan, Cell::written(text));
         for same in [
             &["1,234.50", "1 234,5", "1234.500", "1.234,50"][..],
             &["25/04/2026", "2026-04-25", "25.04.2026", "4/25/2026"],

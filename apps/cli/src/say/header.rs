@@ -2,7 +2,7 @@
 
 use compare_engine::{Comparison, File, Header, Note, Side, Table, is_same_name};
 
-use super::{FILES, command, example};
+use super::{FILES, command, example, line_word};
 use crate::args::{HEADER_ROW, LIST, NO_HEADER, SAME_COLUMN};
 
 /// More columns than this are not worth copying one by one.
@@ -13,17 +13,21 @@ const COPIED: usize = 12;
 pub fn doubts(names: &[String; 2], comparison: &Comparison) -> Vec<String> {
     let files = [&comparison.first, &comparison.second];
     let all = Side::BOTH.map(Side::index).into_iter().flat_map(|i| {
-        let said = files[i].notes.iter().filter_map(move |note| doubt(note, i));
+        let word = line_word(&files[i].table);
+        let said = files[i]
+            .notes
+            .iter()
+            .filter_map(move |note| doubt(note, i, word));
         said.map(move |said| format!("{}: {said}", names[i]))
     });
     all.filter(|_| !comparison.identical).collect()
 }
 
-fn doubt(note: &Note, file: usize) -> Option<String> {
+fn doubt(note: &Note, file: usize, word: &str) -> Option<String> {
     let option = format!("{HEADER_ROW} {}", FILES[file]);
     match note {
         Note::TitleAbove { line } => Some(format!(
-            "the table seems to start in line {line}, below a title. If the names of the columns \
+            "the table seems to start in {word} {line}, below a title. If the names of the columns \
              are there, add {option}={line}"
         )),
         Note::DataInHeader { value } => Some(format!(
@@ -38,11 +42,14 @@ fn doubt(note: &Note, file: usize) -> Option<String> {
 
 /// Where the names are, when somebody said it.
 pub fn place(file: &File) -> Option<String> {
+    let word = line_word(&file.table);
     match file.layout.header {
         Header::First | Header::In(0 | 1) => None,
-        Header::In(2) => Some("line 1, above the names of the columns, was not compared".into()),
+        Header::In(2) => Some(format!(
+            "{word} 1, above the names of the columns, was not compared"
+        )),
         Header::In(line) => Some(format!(
-            "lines 1 to {}, above the names of the columns, were not compared",
+            "{word}s 1 to {}, above the names of the columns, were not compared",
             line - 1
         )),
         Header::Absent => Some(
@@ -73,9 +80,9 @@ pub fn advice(names: &[String; 2], comparison: &Comparison, tables: [&Table; 2])
     let without = files.map(|file| file.layout.header == Header::Absent);
     let Some(nameless) = without.iter().position(|is_without| *is_without) else {
         return Advice::General(format!(
-            "The first line of a table has to have the names of its columns. For a file without \
-             such a line there is {HEADER_ROW} {NO_HEADER}. If these files are lists instead, with \
-             one item in each line, add {LIST}"
+            "The first row of a table has to have the names of its columns. For a file without \
+             such a row there is {HEADER_ROW} {NO_HEADER}. If these files are lists instead, with \
+             one item in each line or row, add {LIST}"
         ));
     };
     let start = format!(

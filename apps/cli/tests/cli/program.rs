@@ -166,6 +166,7 @@ fn files_that_cannot_be_read_are_both_named() {
             ("quote.csv", b"Id,V\n1,\"open\n"),
             ("unclear.csv", b"Price, net;Id\n1,50;3\n"),
             ("book.xlsx", b"PK\x03\x04"),
+            ("notes.pdf", b"%PDF-1.7\n"),
         ],
     );
     for (first, second, parts) in [
@@ -185,8 +186,9 @@ fn files_that_cannot_be_read_are_both_named() {
         (
             "unclear.csv",
             "book.xlsx",
-            ["both comma and semicolon", "a packed file"],
+            ["both comma and semicolon", "its end is missing"],
         ),
+        ("notes.pdf", "book.xlsx", ["a PDF", "Get this file again"]),
     ] {
         let said = refused(&folder, 3, &[first, second, "--key", "Id"]);
         assert!(

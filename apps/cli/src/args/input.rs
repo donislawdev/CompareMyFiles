@@ -9,7 +9,7 @@ use compare_engine::{
 
 use super::{
     DATES, DECIMAL, EMPTY, HEADER_ROW, IGNORE_CASE, IGNORE_COLUMN, IGNORE_ZEROS, IN_ORDER, ITEMS,
-    KEY, Mistake, SAME_COLUMN, SEPARATOR, TOLERANCE,
+    KEY, Mistake, SAME_COLUMN, SEPARATOR, SHEET, TOLERANCE,
 };
 
 /// Signs that are hard to type, or that a terminal takes for itself.
@@ -80,6 +80,12 @@ pub fn set(
             DATES => {
                 let order = date_order(value).ok_or_else(wrong)?;
                 notation.dates[file].replace(order).is_some()
+            }
+            SHEET => {
+                // The tab of a sheet always has a name on it.
+                let name = (!value.trim().is_empty()).then(|| value.to_owned());
+                let name = name.ok_or_else(wrong)?;
+                inputs[file].sheet.replace(name).is_some()
             }
             HEADER_ROW => {
                 let header = header(value).ok_or_else(wrong)?;
@@ -202,13 +208,13 @@ mod tests {
 
     #[test]
     fn a_value_is_for_both_files_or_for_one() {
-        let mut inputs = [InputSpec::default(); 2];
+        let mut inputs = <[InputSpec; 2]>::default();
         let mut notation = Notation::default();
         let mut set = |inputs: &mut _, option, given| set(inputs, &mut notation, option, given);
         assert_eq!(set(&mut inputs, SEPARATOR, "first=semicolon"), Ok(()));
         assert_eq!(set(&mut inputs, SEPARATOR, "second=="), Ok(()));
         assert_eq!(
-            inputs.map(|input| input.separator),
+            inputs.each_ref().map(|input| input.separator),
             [Some(b';'), Some(b'=')]
         );
         assert_eq!(set(&mut inputs, ENCODING, "cp1250"), Ok(()));
@@ -220,7 +226,17 @@ mod tests {
         assert_eq!(set(&mut inputs, DECIMAL, ","), Ok(()));
         let twice = Err(Mistake::Twice { option: DECIMAL });
         assert_eq!(set(&mut inputs, DECIMAL, "first=comma"), twice);
-        for (option, given) in [(DATES, "first=dmy"), (DECIMAL, ";"), (DATES, "")] {
+        assert_eq!(set(&mut inputs, SHEET, "second=Sales, May"), Ok(()));
+        assert_eq!(set(&mut inputs, SHEET, "first=a=b"), Ok(()));
+        let sheets = inputs.each_ref().map(|input| input.sheet.as_deref());
+        assert_eq!(sheets, [Some("a=b"), Some("Sales, May")]);
+        for (option, given) in [
+            (DATES, "first=dmy"),
+            (DECIMAL, ";"),
+            (DATES, ""),
+            (SHEET, " "),
+            (SHEET, "first="),
+        ] {
             let answer = set(&mut inputs, option, given);
             assert!(matches!(answer, Err(Mistake::WrongValue { .. })), "{given}");
         }

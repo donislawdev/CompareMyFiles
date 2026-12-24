@@ -5,10 +5,9 @@ use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
-use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::{Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
+use crate::{Cell, Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
 
 /// Rows of values, most often under a header, or the items of a list. Taking the same cells for
 /// a list does not copy them and does not read the file again.
@@ -59,9 +58,11 @@ impl Table {
     /// A list: every row is an item, the first one too. Without a row it is an empty list.
     #[must_use]
     pub fn of_items(cells: Cells) -> Self {
+        // The items of a sheet can stand in any of its columns.
+        let names = (0..cells.columns().len().max(1)).map(letters).collect();
         Self {
             cells: Arc::new(cells),
-            names: vec![letters(0)],
+            names,
             header_rows: 0,
             is_list: true,
         }
@@ -111,8 +112,20 @@ impl Table {
     }
 
     #[must_use]
-    pub fn cell(&self, column: usize, row: usize) -> &str {
+    pub fn text(&self, column: usize, row: usize) -> &str {
+        self.cells.columns()[column].text(row + self.header_rows)
+    }
+
+    /// The text together with what the file says about it.
+    #[must_use]
+    pub fn cell(&self, column: usize, row: usize) -> Cell<'_> {
         self.cells.columns()[column].cell(row + self.header_rows)
+    }
+
+    /// Whether it comes from a sheet, which says what its cells hold.
+    #[must_use]
+    pub fn is_sheet(&self) -> bool {
+        self.cells.have_kinds()
     }
 
     /// The line of the file this row starts in.
@@ -134,7 +147,16 @@ impl<'a> PairedColumn<'a> {
         self.tables[side.index()].rows()
     }
 
-    pub fn cell(self, side: Side, row: usize) -> &'a str {
+    pub fn text(self, side: Side, row: usize) -> &'a str {
+        self.tables[side.index()].text(self.pair.of(side), row)
+    }
+
+    /// Whether both files say what their cells hold.
+    pub fn is_in_sheets(self) -> bool {
+        self.tables.iter().all(|table| table.is_sheet())
+    }
+
+    pub fn cell(self, side: Side, row: usize) -> Cell<'a> {
         self.tables[side.index()].cell(self.pair.of(side), row)
     }
 }
@@ -145,7 +167,7 @@ fn name_columns(columns: &[Column]) -> (Vec<String>, Vec<Note>) {
     let mut names = Vec::with_capacity(columns.len());
     let (mut blank, mut nameless, mut repeated) = (0, Vec::new(), Vec::new());
     for (i, column) in columns.iter().enumerate() {
-        let written = column.cell(0);
+        let written = column.text(0);
         let has_name = !written.trim().is_empty();
         let wanted = if has_name {
             written.to_string()
@@ -183,7 +205,8 @@ fn name_columns(columns: &[Column]) -> (Vec<String>, Vec<Note>) {
 }
 
 /// The name Excel gives to a column: A, B, up to Z, then AA.
-fn letters(mut index: usize) -> String {
+#[must_use]
+pub fn letters(mut index: usize) -> String {
     const LETTERS: &[u8; 26] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let mut reversed = Vec::new();
     loop {
@@ -266,7 +289,7 @@ pub(crate) mod tests {
         let (table, notes) = Table::without_header(cells("Tea||5|\n||6|")).expect("a row");
         assert_eq!(table.names(), ["A", "B", "C"]);
         assert_eq!((table.rows(), table.is_list()), (2, false));
-        assert_eq!((table.cell(0, 0), table.line(1)), ("Tea", 2));
+        assert_eq!((table.text(0, 0), table.line(1)), ("Tea", 2));
         assert_eq!(notes, [Note::EmptyColumns { count: 1 }]);
         let nothing = Table::without_header(cells("\n")).err();
         assert_eq!(nothing, Some(ReadProblem::Empty));
@@ -276,7 +299,7 @@ pub(crate) mod tests {
     fn a_list_has_no_header_and_can_be_empty() {
         let (list, column) = table("|Anna|\n|Jan|").as_list().expect("one column");
         assert_eq!((list.rows(), column), (2, 1));
-        assert_eq!((list.cell(1, 0), list.line(1)), ("Anna", 2));
+        assert_eq!((list.text(1, 0), list.line(1)), ("Anna", 2));
         assert!(table("Id|Name\n1").as_list().is_none());
         let (none, column) = Table::of_items(cells("\n")).as_list().expect("a list");
         assert_eq!((none.rows(), none.names().len(), column), (0, 1, 0));

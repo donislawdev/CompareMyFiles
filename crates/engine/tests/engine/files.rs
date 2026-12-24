@@ -14,7 +14,7 @@ fn folder() -> PathBuf {
 
 fn read(name: &str) -> Result<File, ReadProblem> {
     let bytes = fs::read(folder().join(name)).expect("the file is there");
-    support::read_bytes(&bytes, InputSpec::default(), 1 << 20)
+    support::read_bytes(&bytes, &InputSpec::default(), 1 << 20)
 }
 
 fn values(file: &File) -> Vec<Vec<String>> {
@@ -23,7 +23,7 @@ fn values(file: &File) -> Vec<Vec<String>> {
     let row = |row| {
         columns
             .clone()
-            .map(|c| table.cell(c, row).replace('\r', ""))
+            .map(|c| table.text(c, row).replace('\r', ""))
             .collect()
     };
     std::iter::once(table.names().to_vec())
@@ -56,10 +56,10 @@ fn one_table_is_the_same_however_it_was_saved() {
     assert_eq!((plain.len(), plain[0].len()), (13, 4));
     for (name, encoding, separator, guessed) in SAVED {
         let file = read(name).expect(name);
-        let layout = file.layout;
-        assert_eq!(layout.encoding.name(), encoding, "{name}");
-        assert_eq!(layout.separator.map(char::from), Some(separator), "{name}");
-        assert_eq!(layout.guessed, guessed, "{name}");
+        let form = support::text_form(&file);
+        assert_eq!(form.encoding.name(), encoding, "{name}");
+        assert_eq!(form.separator.map(char::from), Some(separator), "{name}");
+        assert_eq!(form.guessed, guessed, "{name}");
         assert_eq!(values(&file), plain, "{name}");
         assert_eq!(file.notes, [], "{name}");
     }
@@ -162,7 +162,7 @@ fn odd_files_are_read_with_notes_or_refused_with_a_reason() {
     for (name, last, notes) in odd() {
         let file = read(name).expect(name);
         let rows = file.table.rows();
-        assert_eq!(file.table.cell(0, rows - 1), last, "{name}");
+        assert_eq!(file.table.text(0, rows - 1), last, "{name}");
         assert_eq!(file.notes, notes, "{name}");
     }
     for (name, problem) in REFUSED {
@@ -189,7 +189,7 @@ fn every_file_of_the_folder_is_tested() {
 /// nothing to do with each other.
 #[test]
 fn any_two_files_get_a_plan_or_a_question() {
-    let is_table = |bytes: &Vec<u8>| support::read_bytes(bytes, InputSpec::default(), 999).is_ok();
+    let is_table = |bytes: &Vec<u8>| support::read_bytes(bytes, &InputSpec::default(), 999).is_ok();
     let files: Vec<Vec<u8>> = fs::read_dir(folder())
         .expect("the folder")
         .map(|entry| fs::read(entry.expect("an entry").path()).expect("a file"))
@@ -198,7 +198,7 @@ fn any_two_files_get_a_plan_or_a_question() {
     let (mut plans, mut questions) = (0, 0);
     for first in &files {
         for second in &files {
-            let comparison = support::both([first, second], InputSpec::default());
+            let comparison = support::both([first, second], &InputSpec::default());
             match support::finish(&comparison, &CompareSpec::default()) {
                 Ok(_) => plans += 1,
                 Err(problems) => {

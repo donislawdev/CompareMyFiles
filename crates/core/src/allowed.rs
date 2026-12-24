@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::Cell;
 use crate::reason::{Reason, ReasonSet};
 use crate::value::{Exact, Number, Value};
 
@@ -30,7 +31,7 @@ impl Distance {
         let is_plain = text
             .bytes()
             .all(|byte| byte.is_ascii_digit() || byte == b'.');
-        let value = Value::read(text).filter(|_| is_plain)?;
+        let value = Value::read(Cell::written(text)).filter(|_| is_plain)?;
         match value.exact(0)? {
             Exact::Number(number) => Some(Self(number)),
             Exact::Date(_) => None,

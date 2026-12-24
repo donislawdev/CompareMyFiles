@@ -1,8 +1,10 @@
 //! What was unusual about the files, below the result.
 
-use compare_engine::{Comparison, Header, InOrder, Layout, Lines, Note, Outcome, Side};
+use compare_engine::{
+    Comparison, File, Form, Header, InOrder, Layout, Lines, Note, Outcome, Side, TextForm,
+};
 
-use super::{command, count, header, names_of, partnered, rows, sign, visible};
+use super::{command, count, header, line_word, names_of, partnered, rows, sheet, sign, visible};
 use crate::args::KEY;
 
 pub fn line(text: &mut String, line: &str) {
@@ -52,49 +54,55 @@ fn all_notes(
     }
     all.extend(header::doubts(names, comparison));
     all.extend(outcome.matches.in_order.iter().flat_map(in_order));
-    for (i, file) in [&comparison.first, &comparison.second]
-        .into_iter()
-        .enumerate()
-    {
-        let answered = super::unclear::answered(outcome, Side::BOTH[i]);
-        all.extend(answered.iter().map(|note| format!("{}: {note}", names[i])));
-        let mut add = |note: String| all.push(format!("{}: {note}.", names[i]));
-        let is_list = outcome.plan.is_list();
-        let place = header::place(file).filter(|_| !is_list);
-        let layout = layout(&file.layout, is_list);
-        place.into_iter().chain(layout).for_each(&mut add);
-        // A list has no header, so no row of it is shorter or longer than one.
-        let is_about_it = |note: &&Note| !is_list || !matches!(note, Note::UnevenRows { .. });
-        file.notes
-            .iter()
-            .filter(is_about_it)
-            .filter_map(|note| said(note, &file.layout))
-            .for_each(&mut add);
-        let without_key = outcome.matches.without_key[i] as u64;
-        if without_key > 0 && is_list {
-            add(format!(
-                "{} skipped",
-                count(
-                    without_key,
-                    "line with nothing but spaces was",
-                    "lines with nothing but spaces were"
-                )
-            ));
-        } else if without_key > 0 {
-            add(format!(
-                "{} no value in the key, so nothing in the other file belongs to {}",
-                count(without_key, "row has", "rows have"),
-                if without_key == 1 { "it" } else { "them" }
-            ));
-        }
-        let repeated = outcome.matches.repeated_keys[i] as u64;
-        if repeated > 0 && !is_list {
-            add(format!(
-                "{} in more than one row. Rows with the same values were paired first, the rest in \
-                 the order of the file",
-                count(repeated, "key is", "keys are")
-            ));
-        }
+    let files = [&comparison.first, &comparison.second];
+    let [first, second] = [0, 1].map(|i| of_file(i, files[i], outcome));
+    let (both, first): (Vec<_>, Vec<_>) = first.into_iter().partition(|note| second.contains(note));
+    let second = second.into_iter().filter(|note| !both.contains(note));
+    let second: Vec<String> = second.collect();
+    for (name, notes) in [
+        ("Both files", &both),
+        (&names[0], &first),
+        (&names[1], &second),
+    ] {
+        all.extend(notes.iter().map(|note| format!("{name}: {note}")));
+    }
+    all
+}
+
+fn of_file(i: usize, file: &File, outcome: &Outcome) -> Vec<String> {
+    let mut all = super::unclear::answered(outcome, Side::BOTH[i]);
+    let mut add = |note: String| all.push(note + ".");
+    let is_list = outcome.plan.is_list();
+    let place = header::place(file).filter(|_| !is_list);
+    let layout = layout(&file.layout, is_list);
+    place.into_iter().chain(layout).for_each(&mut add);
+    // A list has no header, so no row of it is shorter or longer than one.
+    let is_about_it = |note: &&Note| !is_list || !matches!(note, Note::UnevenRows { .. });
+    file.notes
+        .iter()
+        .filter(is_about_it)
+        .filter_map(|note| said(note, file))
+        .for_each(&mut add);
+    let without_key = outcome.matches.without_key[i] as u64;
+    if without_key > 0 && is_list {
+        let word = line_word(&file.table);
+        let what = count(without_key, word, &format!("{word}s"));
+        let were = if without_key == 1 { "was" } else { "were" };
+        add(format!("{what} with nothing but spaces {were} skipped"));
+    } else if without_key > 0 {
+        add(format!(
+            "{} no value in the key, so nothing in the other file belongs to {}",
+            count(without_key, "row has", "rows have"),
+            if without_key == 1 { "it" } else { "them" }
+        ));
+    }
+    let repeated = outcome.matches.repeated_keys[i] as u64;
+    if repeated > 0 && !is_list {
+        add(format!(
+            "{} in more than one row. Rows with the same values were paired first, the rest in \
+             the order of the file",
+            count(repeated, "key is", "keys are")
+        ));
     }
     all
 }
@@ -124,16 +132,23 @@ fn in_order(found: &InOrder) -> impl Iterator<Item = String> {
         .filter_map(|(is_there, note)| is_there.then_some(note))
 }
 
-/// How the file was read, when it is not the plain way: UTF-8 with commas.
+/// How the file was read, when it is not the plain way of a text: UTF-8 with commas.
 fn layout(layout: &Layout, is_list: bool) -> Option<String> {
-    let encoding = (!layout.encoding.is_utf_8()).then(|| layout.encoding.name());
-    let separator = match layout.separator {
+    match &layout.form {
+        Form::Text(form) => text(*form, is_list),
+        Form::Sheet { name } => Some(format!("read from the sheet '{}'", visible(name))),
+    }
+}
+
+fn text(form: TextForm, is_list: bool) -> Option<String> {
+    let encoding = (!form.encoding.is_utf_8()).then(|| form.encoding.name());
+    let separator = match form.separator {
         Some(b',') => None,
         _ if is_list => None,
         Some(other) => Some(format!("values separated by {}", sign(other))),
         None => Some("one value in each row, because no separator was found".to_owned()),
     };
-    let guess = if layout.guessed {
+    let guess = if form.guessed {
         ". The file does not say its encoding, so this is a guess. If letters look wrong, use \
          --encoding"
     } else {
@@ -148,21 +163,15 @@ fn layout(layout: &Layout, is_list: bool) -> Option<String> {
     Some(how + guess)
 }
 
-/// `line 4`, or `lines 4, 7 and more`.
-fn places(lines: &Lines) -> String {
-    let mut shown: Vec<String> = lines.first.iter().map(ToString::to_string).collect();
-    if lines.more {
-        shown.push("more".to_owned());
-    }
-    match shown.split_last() {
-        Some((last, [])) => format!("line {last}"),
-        Some((last, others)) => format!("lines {} and {last}", others.join(", ")),
-        None => String::new(),
-    }
-}
-
 /// Nothing for what is said above all notes about the files.
-fn said(note: &Note, layout: &Layout) -> Option<String> {
+fn said(note: &Note, file: &File) -> Option<String> {
+    let word = line_word(&file.table);
+    // `line 4`, or `lines 4, 7 and more`.
+    let places = |lines: &Lines| {
+        let is_one = lines.first.len() == 1 && !lines.more;
+        let many = if is_one { "" } else { "s" };
+        format!("{word}{many} {}", sheet::joined(lines))
+    };
     let text = match note {
         Note::TitleAbove { .. } | Note::DataInHeader { .. } => return None,
         Note::EmptyRows(lines) => format!(
@@ -180,7 +189,7 @@ fn said(note: &Note, layout: &Layout) -> Option<String> {
             let longer = (*longer > 0)
                 .then(|| count(*longer, "row has more values", "rows have more values"));
             let both: Vec<String> = [shorter, longer].into_iter().flatten().collect();
-            let first = match layout.header {
+            let first = match file.layout.header {
                 Header::Absent => "first row",
                 Header::First | Header::In(_) => "header",
             };
@@ -219,6 +228,7 @@ fn said(note: &Note, layout: &Layout) -> Option<String> {
             self::count(*count as u64, "name is", "names are"),
             visible(first)
         ),
+        of_a_sheet => return sheet::said(of_a_sheet),
     };
     Some(text)
 }

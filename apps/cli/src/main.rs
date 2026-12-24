@@ -4,6 +4,7 @@ mod args;
 mod closest;
 mod compare;
 mod exit;
+mod fit;
 mod interrupt;
 mod load;
 mod say;

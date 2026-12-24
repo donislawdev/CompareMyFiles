@@ -1,5 +1,6 @@
 //! What the values of one column say about the way they are written.
 
+use crate::Cell;
 use crate::value::{Currency, NOTATIONS, Value, ValueKind, has_digit};
 
 /// What all values of one column allow.
@@ -30,9 +31,9 @@ impl Profile {
 
     /// A word without a digit, such as `none`, says nothing. Anything else with a digit that is
     /// not a number, such as `007` or `1.2.3`, shows that these are codes.
-    pub fn add(&mut self, text: &str, value: Option<Value>) {
+    pub fn add(&mut self, cell: Cell, value: Option<Value>) {
         let Some(value) = value else {
-            if has_digit(text) {
+            if has_digit(cell.text) && cell.is_only_signs() {
                 *self = Self::TEXT;
             }
             return;

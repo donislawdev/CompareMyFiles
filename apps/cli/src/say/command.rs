@@ -5,13 +5,17 @@ use std::fmt::Write;
 use compare_engine::Distance;
 
 use super::visible;
-use crate::args::{EMPTY, KEY, SAME_COLUMN, TOLERANCE};
+use crate::args::{EMPTY, KEY, SAME_COLUMN, SHEET, TOLERANCE};
 
 /// Signs that mean only themselves between double quotation marks, in every common terminal.
 const SAFE: &str = " _-.,:;/()[]+#&=@*'";
 
 pub fn key(column: &str) -> String {
     option(KEY, &[column])
+}
+
+pub fn sheet(name: &str) -> String {
+    option(SHEET, &[name])
 }
 
 pub fn same_column(first: &str, second: &str) -> String {

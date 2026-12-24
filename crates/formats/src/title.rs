@@ -29,7 +29,7 @@ fn starts_in(text: &str, sign: u8) -> Option<u32> {
         .columns()
         .iter()
         .skip(1)
-        .map(|column| column.cell(row));
+        .map(|column| column.text(row));
     let line = cells.line(row);
     let is_alone = recognise(text, line - 1) == Ok(Some(sign));
     (is_alone && !others.any(|cell| cell.starts_with(' '))).then_some(line)

@@ -1,87 +1,16 @@
-//! Why there is no result.
+//! Why there is no result, although both files were read.
 
 use std::fmt::Write;
 use std::io;
-use std::path::Path;
 
 use compare_engine::{
-    ColumnPair, Comparison, KeyGuess, Kind, Ledger, PlanProblem, ReadProblem, Refusal, Side, Table,
-    is_same_name,
+    ColumnPair, Comparison, KeyGuess, Ledger, PlanProblem, Refusal, Side, Table, is_same_name,
 };
 
 use super::header::{self, Advice};
-use super::{OUR_MISTAKE, command, list, partnered, sign, visible};
-use crate::args::{EMPTY, HEADER_ROW, IGNORE_COLUMN, IN_ORDER, KEY, LIST, SAME_COLUMN, TOLERANCE};
+use super::{OUR_MISTAKE, command, list, partnered, visible};
+use crate::args::{EMPTY, IGNORE_COLUMN, IN_ORDER, KEY, SAME_COLUMN, TOLERANCE};
 use crate::closest::closest;
-
-/// The system answers in its own language, so our sentence goes first.
-pub fn not_opened(name: &str, file: &Path, error: &io::Error) -> String {
-    let reason = if file.is_dir() {
-        "it is a folder. Give two files"
-    } else {
-        match error.kind() {
-            io::ErrorKind::NotFound => "there is no such file. Check the name and the folder",
-            io::ErrorKind::PermissionDenied => {
-                "the system does not allow it. Check who may read it"
-            }
-            io::ErrorKind::OutOfMemory => "it does not fit in memory",
-            _ => "the system refused. If another program uses it, close that program",
-        }
-    };
-    let system = visible(&error.to_string());
-    format!("error: cannot open '{name}': {reason}.\n  The system says: {system}")
-}
-
-pub fn not_read(name: &str, problem: ReadProblem) -> String {
-    let reason = match problem {
-        ReadProblem::Empty => format!(
-            "it is empty. Give a file with a header and rows, or add {LIST} if it is a list without \
-             any item"
-        ),
-        ReadProblem::UnclearSeparator { first, second } => {
-            let (first, second) = (sign(first), sign(second));
-            format!(
-                "both {first} and {second} could stand between its values. Say which one it is, \
-                 for example --separator {first}"
-            )
-        }
-        ReadProblem::UnclosedQuote { line } => format!(
-            "the quotation mark opened in line {line} is never closed, so the rest of the file \
-             would be one value. Close it, or write a mark that belongs to the value twice"
-        ),
-        ReadProblem::NoHeader { line, next } => match next {
-            Some(next) => format!(
-                "line {line} has no names of columns. The next row with values starts in line \
-                 {next}. If the names are there, give {next} after {HEADER_ROW}"
-            ),
-            None => format!(
-                "it has no values in line {line} or below. Give the number of the line with the \
-                 names of the columns after {HEADER_ROW}"
-            ),
-        },
-        ReadProblem::TooLarge => "it is too large. One column can have up to 4 GB of text, and \
-             the whole table up to 500 million cells"
-            .to_owned(),
-        ReadProblem::Unsupported(kind) => {
-            let kind = match kind {
-                Kind::Packed => "a packed file, like XLSX and ODS",
-                Kind::OldExcel => "an old Office file, like XLS",
-                Kind::Pdf => "a PDF",
-                Kind::Markup => "a web page or XML, whatever its name says",
-                Kind::NotText => "not a text, or it is badly damaged",
-            };
-            format!("it is {kind}. This version reads only CSV, so save the table as CSV first")
-        }
-    };
-    format!("error: cannot read '{name}': {reason}.")
-}
-
-pub fn changed(name: &str) -> String {
-    format!(
-        "error: cannot read '{name}': it changed while it was being read. Run the comparison again \
-         when no other program writes to it."
-    )
-}
 
 pub fn not_written(error: &io::Error) -> String {
     let system = visible(&error.to_string());
@@ -148,7 +77,7 @@ fn wrong_setting(
         PlanProblem::Unclear(_) => return None,
         PlanProblem::OnlyForTables => format!(
             "error: '{TOLERANCE}' and '{EMPTY}' are for the values of a table, and these files are \
-             lists: they have one value in each line. Leave these options out."
+             lists: they have one value in each line or row. Leave these options out."
         ),
         PlanProblem::NothingInCommon => {
             let start = "error: no column is in both files, so there is nothing to compare.";

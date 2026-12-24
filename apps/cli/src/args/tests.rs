@@ -10,7 +10,7 @@ fn compare(files: [&str; 2], key: &[&str]) -> Result<Request, Vec<Mistake>> {
     let key = key.iter().map(ToString::to_string).collect();
     Ok(Request::Compare(Box::new(Pair {
         files: files.map(OsString::from),
-        inputs: [InputSpec::default(); 2],
+        inputs: <[InputSpec; 2]>::default(),
         spec: CompareSpec {
             rows: RowsBy::Key(key),
             ..CompareSpec::default()
@@ -61,7 +61,8 @@ fn requests() {
 fn how_the_files_are_written() {
     let args = ["a", "--separator", ";", "b", "--encoding=second=latin2"];
     let inputs = pair(&args).expect("correct").inputs;
-    assert_eq!(inputs.map(|input| input.separator), [Some(b';'); 2]);
+    let separators = inputs.each_ref().map(|input| input.separator);
+    assert_eq!(separators, [Some(b';'); 2]);
     assert_eq!(
         inputs.map(|input| input.encoding.map(compare_engine::Encoding::name)),
         [None, Some("ISO-8859-2")]

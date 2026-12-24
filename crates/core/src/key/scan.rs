@@ -36,7 +36,7 @@ struct Value {
 impl Scan {
     pub fn new(tables: [&Table; 2], pair: ColumnPair, asked: Side, rows: &[u32]) -> Self {
         let table = tables[asked.index()];
-        let cell = |row: u32| table.cell(pair.of(asked), row as usize);
+        let cell = |row: u32| table.text(pair.of(asked), row as usize);
         let mut index = HashTable::with_capacity(rows.len());
         let mut values: Vec<Value> = Vec::with_capacity(rows.len());
         for (place, &row) in (0..).zip(rows) {
@@ -94,8 +94,8 @@ impl Scan {
         let (asked, other) = (tables[self.asked.index()], tables[side.index()]);
         let (known, column) = (self.pair.of(self.asked), self.pair.of(side));
         for row in rows {
-            let text = other.cell(column, row);
-            let same = |&at: &u32| asked.cell(known, self.values[at as usize].row as usize) == text;
+            let text = other.text(column, row);
+            let same = |&at: &u32| asked.text(known, self.values[at as usize].row as usize) == text;
             if let Some(&at) = self.index.find(hash(text), same) {
                 let value = &mut self.values[at as usize];
                 value.found[file] = value.found[file].saturating_add(1);

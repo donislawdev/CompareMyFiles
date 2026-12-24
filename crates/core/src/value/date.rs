@@ -1,16 +1,28 @@
 //! A date with a year of four digits, with or without a time: `2026-04-03`, `3.4.2026 15:30`,
-//! `2026-04-03T10:00:00+02:00`, `4/3/2026 5:30 PM`.
+//! `2026-04-03T10:00:00+02:00`, `4/3/2026 5:30 PM`. Or a time alone: `15:30`, `3:30 PM`, and also
+//! `36:15`, which is how long something took.
 
 const DAY: i64 = 24 * 60 * 60;
+/// The most digits of hours that are longer than a day: more than a hundred years.
+const HOURS: usize = 6;
 
 /// A point in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Moment {
     seconds: i64,
     nanos: u32,
-    /// The text says its time zone, and `seconds` are counted in UTC. Without it nobody knows
-    /// the zone, so such a moment is never the same as one with it.
-    zoned: bool,
+    known: Known,
+}
+
+/// What a text says about its moment. Two moments with different answers are never the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Known {
+    /// Nobody knows in which time zone.
+    Day,
+    /// The time zone too, so the seconds are counted in UTC.
+    DayAndZone,
+    /// The time alone.
+    Time,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -22,14 +34,20 @@ pub struct WrittenDate {
 impl WrittenDate {
     pub fn read(text: &str) -> Option<Self> {
         let mut rest = Rest(text.as_bytes());
-        let days = read_days(&mut rest)?;
+        let Some(days) = read_days(&mut rest) else {
+            let time = read_time_alone(text)?;
+            return Some(Self {
+                moments: [Some(time); 2],
+            });
+        };
         let time = if rest.0.is_empty() {
             Moment {
                 seconds: 0,
                 nanos: 0,
-                zoned: false,
+                known: Known::Day,
             }
         } else {
+            rest.one_of(b"T ")?;
             read_time(&mut rest)?
         };
         let moments = days.map(|day| {
@@ -109,11 +127,54 @@ fn day(year: u32, month: u32, day: u32) -> Option<i64> {
     Some(year * 365 + leap_days + of_year - 719_468)
 }
 
+/// A time without a day. A zone needs a day, because it can change the day.
+fn read_time_alone(text: &str) -> Option<Moment> {
+    let mut rest = Rest(text.as_bytes());
+    let time = read_time(&mut rest).or_else(|| {
+        rest = Rest(text.as_bytes());
+        read_long_time(&mut rest)
+    })?;
+    let is_alone = rest.0.is_empty() && time.known != Known::DayAndZone;
+    is_alone.then_some(Moment {
+        known: Known::Time,
+        ..time
+    })
+}
+
+/// More hours than a day has. With a zero before them, as in `007:15`, it is a code.
+fn read_long_time(rest: &mut Rest) -> Option<Moment> {
+    let is_code = rest.0.starts_with(b"0");
+    let (hours, _) = rest.number(HOURS)?;
+    rest.one_of(b":")?;
+    let (seconds, nanos) = read_minutes(rest)?;
+    (hours >= 24 && !is_code).then_some(Moment {
+        seconds: i64::from(hours) * 3600 + seconds,
+        nanos,
+        known: Known::Day,
+    })
+}
+
 /// The time as if the day were 1 January 1970.
 fn read_time(rest: &mut Rest) -> Option<Moment> {
-    rest.one_of(b"T ")?;
     let (hour, _) = rest.number(2)?;
     rest.one_of(b":")?;
+    let (seconds, nanos) = read_minutes(rest)?;
+    let hour = read_half_of_day(rest, hour)?;
+    let zone = read_zone(rest)?;
+    let known = if zone.is_some() {
+        Known::DayAndZone
+    } else {
+        Known::Day
+    };
+    Some(Moment {
+        seconds: hour * 3600 + seconds - zone.unwrap_or(0),
+        nanos,
+        known,
+    })
+}
+
+/// The seconds after the full hour, and the nanoseconds after them.
+fn read_minutes(rest: &mut Rest) -> Option<(i64, u32)> {
     let minute = rest.two(59)?;
     let (mut second, mut nanos) = (0, 0);
     if rest.one_of(b":").is_some() {
@@ -123,13 +184,7 @@ fn read_time(rest: &mut Rest) -> Option<Moment> {
             nanos = fraction * 10_u32.pow(u32::try_from(9 - count).ok()?);
         }
     }
-    let hour = read_half_of_day(rest, hour)?;
-    let zone = read_zone(rest)?;
-    Some(Moment {
-        seconds: hour * 3600 + minute * 60 + second - zone.unwrap_or(0),
-        nanos,
-        zoned: zone.is_some(),
-    })
+    Some((minute * 60 + second, nanos))
 }
 
 /// The hour of the day, after `AM` or `PM` when there is one.

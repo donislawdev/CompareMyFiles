@@ -41,7 +41,7 @@ enum Source {
 pub fn both(
     files: &[OsString; 2],
     names: &[String; 2],
-    inputs: [InputSpec; 2],
+    inputs: &[InputSpec; 2],
 ) -> Result<Loaded, Failure> {
     let told = |i: usize, trouble| {
         let mut code = exit::NOT_READ;
@@ -49,14 +49,10 @@ pub fn both(
             Trouble::System(e) => say::not_opened(&names[i], files[i].as_ref(), &e),
             Trouble::Changed => say::changed(&names[i]),
             Trouble::Content(problem) => {
-                // The file is good, and an option answers the question.
-                if matches!(
-                    problem,
-                    ReadProblem::UnclearSeparator { .. } | ReadProblem::NoHeader { .. }
-                ) {
+                if is_question(&problem) {
                     code = exit::WRONG_ARGUMENTS;
                 }
-                say::not_read(&names[i], problem)
+                say::not_read(&names[i], &problem)
             }
         };
         Failure { code, text }
@@ -78,9 +74,21 @@ pub fn both(
     let identical = are_identical(&mut sources).unwrap_or(false);
     let [first, second] = sources;
     let files = for_both([(0, first), (1, second)], |(i, source)| {
-        read(source, inputs[i]).map_err(|trouble| told(i, trouble))
+        read(source, &inputs[i]).map_err(|trouble| told(i, trouble))
     })?;
     Ok(Loaded { files, identical })
+}
+
+/// Whether the file is good, and an option answers what is not clear.
+const fn is_question(problem: &ReadProblem) -> bool {
+    matches!(
+        problem,
+        ReadProblem::UnclearSeparator { .. }
+            | ReadProblem::NoHeader { .. }
+            | ReadProblem::UnclearSheet { .. }
+            | ReadProblem::NoSuchSheet { .. }
+            | ReadProblem::NotAList { .. }
+    )
 }
 
 /// Does the same with both files at once. When both fail, both reasons are told, and the higher
@@ -108,7 +116,7 @@ fn for_both<T: Send, R: Send>(
     }
 }
 
-fn read(mut source: Source, spec: InputSpec) -> Result<File, Trouble> {
+fn read(mut source: Source, spec: &InputSpec) -> Result<File, Trouble> {
     let answer = read_all(&mut source, spec);
     if source.has_changed().map_err(Trouble::System)? {
         return Err(Trouble::Changed);
@@ -116,9 +124,9 @@ fn read(mut source: Source, spec: InputSpec) -> Result<File, Trouble> {
     answer
 }
 
-fn read_all(source: &mut Source, spec: InputSpec) -> Result<File, Trouble> {
+fn read_all(source: &mut Source, spec: &InputSpec) -> Result<File, Trouble> {
     let mut piece = vec![0; PIECE];
-    let mut reading = Reading::new(spec);
+    let mut reading = Reading::new(spec.clone());
     loop {
         source.rewind().map_err(Trouble::System)?;
         loop {
@@ -128,9 +136,15 @@ fn read_all(source: &mut Source, spec: InputSpec) -> Result<File, Trouble> {
                 break;
             }
         }
-        match reading.end().map_err(Trouble::Content)? {
-            Pass::Again(next) => reading = next,
-            Pass::Done(file) => return Ok(file),
+        loop {
+            match reading.end().map_err(Trouble::Content)? {
+                Pass::Working(next) => reading = next,
+                Pass::Again(next) => {
+                    reading = next;
+                    break;
+                }
+                Pass::Done(file) => return Ok(file),
+            }
         }
     }
 }
@@ -232,12 +246,12 @@ mod tests {
         fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
         fs::write(&path, "a,b\n1,2\n").expect("a file");
         let open = || Source::open(&path.clone().into_os_string()).expect("a file");
-        assert!(read(open(), InputSpec::default()).is_ok());
+        assert!(read(open(), &InputSpec::default()).is_ok());
         let source = open();
         let mut other = fs::File::options().append(true).open(&path).expect("open");
         other.write_all(b"3,4\n").expect("written");
         drop(other);
-        let answer = read(source, InputSpec::default());
+        let answer = read(source, &InputSpec::default());
         assert!(matches!(answer, Err(Trouble::Changed)));
         fs::remove_file(&path).expect("removed");
     }

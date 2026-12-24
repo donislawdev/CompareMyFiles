@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use crate::allowed::Distance;
 use crate::outline::values;
 use crate::value::Value;
-use crate::{ColumnPair, Plan, Side, Sides};
+use crate::{Cell, ColumnPair, Plan, Side, Sides};
 
 /// Some rows of one file, with everything that is needed to compare them many times.
 pub struct Rows {
@@ -99,12 +99,12 @@ pub enum Pair {
     Different,
 }
 
-pub fn pair_of(plan: &Plan, one: &str, other: &str) -> Pair {
+pub fn pair_of(plan: &Plan, one: Cell, other: Cell) -> Pair {
     let hashes = [one, other].map(|cell| values(plan, cell));
     if hashes == [[0; 2]; 2] {
         return Pair::BothEmpty;
     }
-    if one == other {
+    if one.text == other.text {
         return Pair::SameText;
     }
     let is_near = || {

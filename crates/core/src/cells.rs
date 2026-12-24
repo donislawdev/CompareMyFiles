@@ -8,7 +8,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{Lines, ReadProblem};
+use crate::{Cell, CellKind, Lines, ReadProblem};
 
 /// Excel stops at 16 384. More than this is a damaged or a hostile file.
 const MAX_COLUMNS: usize = 1 << 20;
@@ -20,17 +20,27 @@ const MAX_SLOTS: usize = 500_000_000;
 pub struct Column {
     text: String,
     ends: Vec<u32>,
+    /// Empty when the file says nothing about its cells, as every text file.
+    kinds: Vec<CellKind>,
 }
 
 impl Column {
     /// The cell as written in the file. A row after the last value of the column is empty.
     #[must_use]
-    pub fn cell(&self, row: usize) -> &str {
+    pub fn text(&self, row: usize) -> &str {
         let Some(&end) = self.ends.get(row) else {
             return "";
         };
         let start = row.checked_sub(1).map_or(0, |before| self.ends[before]);
         &self.text[start as usize..end as usize]
+    }
+
+    #[must_use]
+    pub fn cell(&self, row: usize) -> Cell<'_> {
+        Cell {
+            text: self.text(row),
+            kind: self.kinds.get(row).copied().unwrap_or_default(),
+        }
     }
 
     #[must_use]
@@ -68,6 +78,12 @@ impl Cells {
     #[must_use]
     pub const fn empty_rows(&self) -> &Lines {
         &self.empty_rows
+    }
+
+    /// Whether the file says what its cells hold.
+    #[must_use]
+    pub fn have_kinds(&self) -> bool {
+        self.columns.iter().any(|column| !column.kinds.is_empty())
     }
 }
 
@@ -142,6 +158,24 @@ impl CellsBuilder {
         Ok(())
     }
 
+    /// Adds a whole cell of a sheet, which can leave out the empty ones before it. The columns of a
+    /// row come in their order.
+    ///
+    /// # Errors
+    /// `TooLarge` when the table outgrows its limits.
+    pub fn put(&mut self, column: usize, cell: Cell) -> Result<(), ReadProblem> {
+        debug_assert!(column >= self.column, "cells come in their order");
+        self.column = column;
+        self.text(cell.text)?;
+        if self.in_cell {
+            let kinds = &mut self.columns[column].kinds;
+            kinds.resize(self.lines.len(), CellKind::default());
+            kinds.push(cell.kind);
+        }
+        self.end_cell();
+        Ok(())
+    }
+
     pub fn end_cell(&mut self) {
         if self.in_cell {
             let column = &mut self.columns[self.column];
@@ -210,12 +244,35 @@ mod tests {
             cells
                 .columns()
                 .iter()
-                .map(|c| c.cell(r))
+                .map(|c| c.text(r))
                 .collect::<Vec<_>>()
         };
         assert_eq!(row(0), ["a", "", ""]);
         assert_eq!(row(1), ["", "", "z"]);
-        assert_eq!(cells.columns()[0].cell(99), "");
+        assert_eq!(cells.columns()[0].text(99), "");
+    }
+
+    #[test]
+    fn a_sheet_says_what_its_cells_hold() {
+        let mut builder = CellsBuilder::default();
+        let number = |text| Cell {
+            text,
+            kind: CellKind::Number,
+        };
+        builder.put(1, Cell::written("a")).expect("small");
+        builder.end_row(1);
+        builder.put(0, number("7")).expect("small");
+        builder.put(1, number("")).expect("small");
+        builder.put(3, number("8")).expect("small");
+        assert_eq!(builder.end_row(2), 4);
+        let cells = builder.finish();
+        let kinds = |row| [0, 1, 2, 3].map(|column: usize| cells.columns()[column].cell(row).kind);
+        assert!(cells.have_kinds());
+        assert_eq!(kinds(0), [CellKind::Written; 4]);
+        let (none, number) = (CellKind::Written, CellKind::Number);
+        assert_eq!(kinds(1), [number, none, none, number]);
+        assert_eq!(cells.columns()[3].text(1), "8");
+        assert!(!build(&[&["7"]]).expect("small").have_kinds());
     }
 
     #[test]

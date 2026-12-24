@@ -34,10 +34,9 @@ What changed
   'Price' in 1 row: another value, such as '6,00' and '7,00'
 
 Notes
+  Both files: read as values separated by semicolon.
   may.csv: lines 1 to 3, above the names of the columns, were not compared.
-  may.csv: read as values separated by semicolon.
   june.csv: lines 1 to 2, above the names of the columns, were not compared.
-  june.csv: read as values separated by semicolon.
 ";
     let said = run_with(&folder, files, &options);
     assert_eq!(
@@ -112,14 +111,14 @@ fn a_line_without_names_is_a_question() {
     let folder = folder("wrong line", &[("may.csv", MAY), ("june.csv", JUNE)]);
     let args = ["may.csv", "june.csv", "--header-row", "3"];
     let said = refused(&folder, 2, &args);
-    let expected = "error: cannot read 'may.csv': line 3 has no names of columns. The next row \
-                    with values starts in line 4. If the names are there, give 4 after \
-                    --header-row.\n";
+    let expected = "error: cannot read 'may.csv': --header-row 3 points to a row without names of \
+                    columns. The next row with values is 4. If the names are there, write \
+                    --header-row 4.\n";
     assert_eq!(said, expected);
     let args = ["may.csv", "june.csv", "--header-row", "7"];
     let said = refused(&folder, 2, &args);
     assert_eq!(
-        said.matches("it has no values in line 7 or below").count(),
+        said.matches("there are no values below it").count(),
         2,
         "{said}"
     );
@@ -128,7 +127,7 @@ fn a_line_without_names_is_a_question() {
     let said = run_typing(&folder, &args, b"Report\n\nId;Name;Price\n1;Tea;5,50\n");
     assert_eq!(said.code, 1, "{}", said.err);
     assert!(
-        said.out.contains("standard input: lines 1 to 2, above"),
+        said.out.contains("Both files: lines 1 to 2, above"),
         "{}",
         said.out
     );
