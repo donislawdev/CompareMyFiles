@@ -52,7 +52,7 @@ pub fn both(
                 if is_question(&problem) {
                     code = exit::WRONG_ARGUMENTS;
                 }
-                say::not_read(&names[i], &problem)
+                say::not_read(&names[i], i, &problem)
             }
         };
         Failure { code, text }

@@ -20,7 +20,7 @@ pub fn joined<T: Display>(seen: &Seen<T>) -> String {
 }
 
 /// Nothing for a note that a text can have too.
-pub fn said(note: &Note) -> Option<String> {
+pub fn said(note: &Note, file: usize) -> Option<String> {
     let text = match note {
         Note::HiddenSheet => "this sheet is hidden in the workbook. It was compared, because no \
              other one has values"
@@ -33,14 +33,14 @@ pub fn said(note: &Note) -> Option<String> {
                 "one of them"
             };
             format!(
-                "{} not compared: {}. To compare {which}, add {}",
+                "{} not compared: {}. Use {} to compare {which} instead",
                 count(
                     names.len() as u64,
                     "hidden sheet with values was",
                     "hidden sheets with values were"
                 ),
                 list(names.iter().map(String::as_str)),
-                command::sheet(example)
+                command::sheet(file, example)
             )
         }
         Note::HiddenRows(rows) => {

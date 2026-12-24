@@ -113,7 +113,7 @@ fn a_line_without_names_is_a_question() {
     let said = refused(&folder, 2, &args);
     let expected = "error: cannot read 'may.csv': --header-row 3 points to a row without names of \
                     columns. The next row with values is 4. If the names are there, write \
-                    --header-row 4.\n";
+                    --header-row first=4.\n";
     assert_eq!(said, expected);
     let args = ["may.csv", "june.csv", "--header-row", "7"];
     let said = refused(&folder, 2, &args);

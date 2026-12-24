@@ -1,19 +1,17 @@
 //! The XML inside a packed file, one element after another.
 
 use std::borrow::Cow;
-use std::io::ErrorKind;
 
-use compare_core::ReadProblem;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::{Error, Reader, XmlVersion};
+use quick_xml::{Reader, XmlVersion};
 
 use crate::fault::Fault;
 use crate::package::Part;
 
 /// No spreadsheet has more elements inside each other. A hostile file can have millions.
 const DEEPEST: usize = 200;
-/// The longest text of one element. Excel stops at 32 767 letters.
+/// The longest piece of text. Excel stops at 32 767 letters, so no program saves such a one.
 const LONGEST: usize = 64 << 20;
 
 pub struct Xml {
@@ -37,7 +35,7 @@ impl Xml {
         self.buffer.clear();
         self.reader.get_mut().allow(LONGEST);
         let event = self.reader.read_event_into(&mut self.buffer);
-        let event = event.map_err(|error| fault(&error))?;
+        let event = event.map_err(|_| Fault::Damaged)?;
         match &event {
             Event::Start(_) => self.depth += 1,
             Event::End(_) => self.depth = self.depth.saturating_sub(1),
@@ -49,15 +47,6 @@ impl Xml {
             return Err(Fault::Damaged);
         }
         Ok(event)
-    }
-}
-
-fn fault(error: &Error) -> Fault {
-    match error {
-        Error::Io(error) if error.kind() == ErrorKind::FileTooLarge => {
-            Fault::Whole(ReadProblem::TooLarge)
-        }
-        _ => Fault::Damaged,
     }
 }
 

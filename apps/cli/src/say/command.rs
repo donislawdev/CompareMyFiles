@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use compare_engine::Distance;
 
-use super::visible;
+use super::{FILES, visible};
 use crate::args::{EMPTY, KEY, SAME_COLUMN, SHEET, TOLERANCE};
 
 /// Signs that mean only themselves between double quotation marks, in every common terminal.
@@ -14,8 +14,9 @@ pub fn key(column: &str) -> String {
     option(KEY, &[column])
 }
 
-pub fn sheet(name: &str) -> String {
-    option(SHEET, &[name])
+/// `--sheet "first=May"`. Another file often has sheets with other names.
+pub fn sheet(file: usize, name: &str) -> String {
+    option(SHEET, &[&format!("{}={name}", FILES[file])])
 }
 
 pub fn same_column(first: &str, second: &str) -> String {

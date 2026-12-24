@@ -198,7 +198,7 @@ fn files_that_cannot_be_read_are_both_named() {
     }
     // Here only an option is missing.
     let twice = ["unclear.csv", "unclear.csv", "--key", "Id"];
-    assert!(refused(&folder, 2, &twice).contains("--separator comma"));
+    assert!(refused(&folder, 2, &twice).contains("--separator first=comma"));
 }
 
 #[test]

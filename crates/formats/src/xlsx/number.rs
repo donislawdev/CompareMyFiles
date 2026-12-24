@@ -3,6 +3,7 @@
 //! A program keeps `0.3` as a sum of halves, quarters and so on, and can write it into the file as
 //! `0.30000000000000004`. Excel shows 15 digits, so a person never sees the rest, and neither does the
 //! comparison. The digits of a long whole number stay, because it can be the number of an account.
+//! Only a huge one written with a power of ten, like `6.353710903019999E+262`, was surely counted.
 
 /// The digits that Excel keeps.
 const CERTAIN: usize = 15;
@@ -30,7 +31,8 @@ pub fn add_number(written: &str, text: &mut String) -> bool {
     }
     let number = Written::read(written);
     if let Some(number) = &number {
-        number.clone().without_noise().add_to(text);
+        let is_counted = written.contains(['e', 'E']) && number.size() >= LONGEST;
+        number.clone().without_noise(is_counted).add_to(text);
     }
     number.is_some()
 }
@@ -88,13 +90,14 @@ impl Written {
         self
     }
 
-    /// The first 15 digits, when all the others stand after the decimal point.
-    fn without_noise(mut self) -> Self {
+    /// The first 15 digits, when all the others stand after the decimal point, or in any place of a
+    /// number that was counted.
+    fn without_noise(mut self, is_counted: bool) -> Self {
         let Some(noise) = self.digits.len().checked_sub(CERTAIN).filter(|&n| n > 0) else {
             return self;
         };
         let power = self.power + count(noise);
-        if power > 0 {
+        if power > 0 && !is_counted {
             return self;
         }
         let is_up = self.digits.as_bytes()[CERTAIN] >= b'5';
@@ -123,9 +126,10 @@ impl Written {
         }
         let zeros = |text: &mut String, count: i64| (0..count).for_each(|_| text.push('0'));
         let size = self.size();
+        let is_account = self.digits.len() > CERTAIN && self.power >= 0;
         if self.digits.is_empty() {
             text.push('0');
-        } else if !(SMALLEST..LONGEST).contains(&size) {
+        } else if !(SMALLEST..LONGEST).contains(&size) && !is_account {
             let (first, rest) = self.digits.split_at(1);
             text.push_str(first);
             if !rest.is_empty() {
@@ -213,6 +217,11 @@ mod tests {
             ("12345678901234567890", "12345678901234567890"),
             ("1.2345678901234568E+16", "12345678901234568"),
             ("1000000000000000000000", "1E+21"),
+            ("12345678901234567890123456", "12345678901234567890123456"),
+            ("12345678901234567890123450", "12345678901234567890123450"),
+            ("6.353710903019999E+262", "6.35371090302E+262"),
+            ("9.9999999999999999E+99", "1E+100"),
+            ("1.2345678901234568E+20", "123456789012345680000"),
             ("0.30000000000000004", "0.3"),
             ("0.7999999999999999", "0.8"),
             ("9.9999999999999999", "10"),

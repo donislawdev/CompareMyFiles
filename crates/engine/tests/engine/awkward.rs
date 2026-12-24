@@ -250,7 +250,7 @@ fn a_hostile_workbook_ends_soon() {
         ("deep-xml.xlsx", ReadProblem::Damaged { part: sheet() }),
         ("entity-bomb.xlsx", ReadProblem::Damaged { part: sheet() }),
         ("many-cells.xlsx", ReadProblem::Damaged { part: sheet() }),
-        ("one-huge-text.xlsx", ReadProblem::TooLarge),
+        ("one-huge-text.xlsx", ReadProblem::Damaged { part: sheet() }),
         ("row-overflow.xlsx", ReadProblem::Damaged { part: sheet() }),
         (
             "hostile-ods-repeat.ods",

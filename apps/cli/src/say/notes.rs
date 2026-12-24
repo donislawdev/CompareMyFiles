@@ -81,7 +81,7 @@ fn of_file(i: usize, file: &File, outcome: &Outcome) -> Vec<String> {
     file.notes
         .iter()
         .filter(is_about_it)
-        .filter_map(|note| said(note, file))
+        .filter_map(|note| sheet::said(note, i).or_else(|| said(note, file)))
         .for_each(&mut add);
     let without_key = outcome.matches.without_key[i] as u64;
     if without_key > 0 && is_list {
@@ -163,7 +163,7 @@ fn text(form: TextForm, is_list: bool) -> Option<String> {
     Some(how + guess)
 }
 
-/// Nothing for what is said above all notes about the files.
+/// Nothing for what is said in another place.
 fn said(note: &Note, file: &File) -> Option<String> {
     let word = line_word(&file.table);
     // `line 4`, or `lines 4, 7 and more`.
@@ -173,7 +173,6 @@ fn said(note: &Note, file: &File) -> Option<String> {
         format!("{word}{many} {}", sheet::joined(lines))
     };
     let text = match note {
-        Note::TitleAbove { .. } | Note::DataInHeader { .. } => return None,
         Note::EmptyRows(lines) => format!(
             "{} skipped, in {}",
             count(lines.count, "empty row was", "empty rows were"),
@@ -228,7 +227,7 @@ fn said(note: &Note, file: &File) -> Option<String> {
             self::count(*count as u64, "name is", "names are"),
             visible(first)
         ),
-        of_a_sheet => return sheet::said(of_a_sheet),
+        _ => return None,
     };
     Some(text)
 }

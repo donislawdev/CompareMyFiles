@@ -66,6 +66,16 @@ undocumented_unsafe_blocks = "warn"
 [profile.dev.package."*"]
 debug = false
 
+# The hostile files unpack to hundreds of megabytes. Without this their test takes 17 seconds.
+[profile.dev.package.zlib-rs]
+opt-level = 3
+
+[profile.dev.package.quick-xml]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

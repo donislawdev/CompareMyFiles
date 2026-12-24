@@ -5,8 +5,8 @@ use std::path::Path;
 
 use compare_engine::{Kind, ReadProblem};
 
-use super::{command, list, sign, visible};
-use crate::args::{HEADER_ROW, LIST};
+use super::{FILES, command, list, sign, visible};
+use crate::args::{HEADER_ROW, LIST, SEPARATOR};
 use crate::closest::closest;
 
 /// The system answers in its own language, so our sentence goes first.
@@ -34,7 +34,8 @@ pub fn changed(name: &str) -> String {
     )
 }
 
-pub fn not_read(name: &str, problem: &ReadProblem) -> String {
+pub fn not_read(name: &str, file: usize, problem: &ReadProblem) -> String {
+    let side = FILES[file];
     let reason = match problem {
         ReadProblem::Empty => format!(
             "it is empty. Give a file with a header and rows, or add {LIST} if it is a list without \
@@ -44,7 +45,7 @@ pub fn not_read(name: &str, problem: &ReadProblem) -> String {
             let (first, second) = (sign(*first), sign(*second));
             format!(
                 "both {first} and {second} could stand between its values. Say which one it is, \
-                 for example --separator {first}"
+                 for example {SEPARATOR} {side}={first}"
             )
         }
         ReadProblem::UnclosedQuote { line } => format!(
@@ -54,15 +55,16 @@ pub fn not_read(name: &str, problem: &ReadProblem) -> String {
         ReadProblem::NoHeader { line, next } => match next {
             Some(next) => format!(
                 "{HEADER_ROW} {line} points to a row without names of columns. The next row with \
-                 values is {next}. If the names are there, write {HEADER_ROW} {next}"
+                 values is {next}. If the names are there, write {HEADER_ROW} \
+                 {side}={next}"
             ),
             None => format!(
                 "{HEADER_ROW} {line} points to a row without names of columns, and there are no \
                  values below it. Give the number of the row with the names"
             ),
         },
-        ReadProblem::TooLarge => "it is too large. One column can have up to 4 GB of text, and \
-             the whole table up to 500 million cells"
+        ReadProblem::TooLarge => "it is too large. One column can have up to 4 GB of text, all \
+             texts of a workbook up to 1 GB, and a table up to 500 million cells"
             .to_owned(),
         ReadProblem::Unsupported(kind) => unsupported(*kind),
         ReadProblem::CutOff => {
@@ -88,7 +90,7 @@ pub fn not_read(name: &str, problem: &ReadProblem) -> String {
         ReadProblem::Locked => "it is locked with a password. Open it in Excel, save a copy \
              without the password and compare that copy"
             .to_owned(),
-        ReadProblem::UnclearSheet { sheets } => unclear_sheet(sheets),
+        ReadProblem::UnclearSheet { sheets } => unclear_sheet(file, sheets),
         ReadProblem::NoSuchSheet { name, sheets } => no_such_sheet(name, sheets),
         ReadProblem::NotAList { columns } => format!(
             "it has values in {columns} columns, and a list has only one. Leave out {LIST} to \
@@ -115,12 +117,12 @@ fn unsupported(kind: Kind) -> String {
     )
 }
 
-fn unclear_sheet(sheets: &[String]) -> String {
+fn unclear_sheet(file: usize, sheets: &[String]) -> String {
     let example = sheets.first().map_or("", String::as_str);
     format!(
         "more than one of its sheets has values: {}. Say which one to compare, for example {}",
         list(sheets.iter().map(String::as_str)),
-        command::sheet(example)
+        command::sheet(file, example)
     )
 }
 
