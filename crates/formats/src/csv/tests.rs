@@ -1,14 +1,28 @@
 use super::*;
+use crate::Encoding;
 use proptest::prelude::*;
+
+/// A plain file, where the first row has the names of the columns.
+fn layout(separator: Option<u8>, skipped: u32) -> Layout {
+    Layout {
+        encoding: Encoding::named("utf-8").expect("known"),
+        guessed: false,
+        separator,
+        header: Header::First,
+        is_list: false,
+        skipped,
+        table_below: None,
+    }
+}
 
 /// Cuts the text into pieces of this many letters.
 fn read(text: &str, amount: usize) -> Result<(Table, Vec<Note>), ReadProblem> {
-    let mut reader = CsvReader::new(Some(b','), false);
+    let mut reader = CsvReader::new(Some(b','), 0);
     let letters: Vec<char> = text.chars().collect();
     for piece in letters.chunks(amount) {
         reader.take(&piece.iter().collect::<String>())?;
     }
-    reader.finish(false)
+    reader.finish(&layout(Some(b','), 0))
 }
 
 fn lines(first: &[u32]) -> Lines {
@@ -98,14 +112,14 @@ fn a_file_without_a_value_is_empty() {
 #[test]
 fn a_line_that_is_not_data_and_no_separator() {
     for amount in 1..9 {
-        let mut reader = CsvReader::new(None, true);
+        let mut reader = CsvReader::new(None, 1);
         let text = "sep=;\r\nName\r\na,b;c\r\n";
         for piece in text.as_bytes().chunks(amount) {
             reader
                 .take(std::str::from_utf8(piece).expect("ASCII"))
                 .expect("small");
         }
-        let (table, notes) = reader.finish(false).expect("correct");
+        let (table, notes) = reader.finish(&layout(None, 1)).expect("correct");
         assert_eq!(
             (table.names(), rows(&table)),
             (&["Name".to_owned()][..], vec![row(3, &["a,b;c"])])

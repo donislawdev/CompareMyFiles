@@ -50,7 +50,10 @@ pub fn both(
             Trouble::Changed => say::changed(&names[i]),
             Trouble::Content(problem) => {
                 // The file is good, and an option answers the question.
-                if matches!(problem, ReadProblem::UnclearSeparator { .. }) {
+                if matches!(
+                    problem,
+                    ReadProblem::UnclearSeparator { .. } | ReadProblem::NoHeader { .. }
+                ) {
                     code = exit::WRONG_ARGUMENTS;
                 }
                 say::not_read(&names[i], problem)

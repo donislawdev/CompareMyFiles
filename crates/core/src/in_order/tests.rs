@@ -21,6 +21,17 @@ fn plan(tables: [&Table; 2], spec: &CompareSpec) -> Plan {
 }
 
 fn matches(first: &Table, second: &Table, spec: &CompareSpec, cells: usize) -> Matches {
+    matches_split([first, second], spec, cells, None)
+}
+
+/// With gaps split until they have not more pairs of rows than this. Large files are always
+/// split, and with it small ones go the same way.
+fn matches_split(
+    [first, second]: [&Table; 2],
+    spec: &CompareSpec,
+    cells: usize,
+    small: Option<usize>,
+) -> Matches {
     let plan = plan([first, second], spec);
     let sides = Sides {
         first,
@@ -28,6 +39,7 @@ fn matches(first: &Table, second: &Table, spec: &CompareSpec, cells: usize) -> M
         plan: &plan,
     };
     let mut matcher = OrderMatcher::new(sides);
+    matcher.small = small.unwrap_or(matcher.small);
     while matcher.step(sides, cells) == Step::More {}
     matcher.finish()
 }
@@ -37,9 +49,12 @@ fn partners(found: &Matches) -> Vec<Option<usize>> {
     (0..rows).map(|row| found.partner(row)).collect()
 }
 
-/// Partners by row, for tables written in one line each.
+/// Partners by row, for tables written in one line each. Both ways give the same ones.
 fn meet(first: &str, second: &str) -> (Vec<Option<usize>>, InOrder) {
-    let found = matches(&table(first), &table(second), &in_order(), 7);
+    let (first, second) = (table(first), table(second));
+    let found = matches(&first, &second, &in_order(), 7);
+    let split = matches_split([&first, &second], &in_order(), 7, Some(SMALL));
+    assert_eq!(found, split);
     (partners(&found), found.in_order.expect("in order"))
 }
 
@@ -50,6 +65,15 @@ fn a_row_more_does_not_move_the_others() {
     let (partners, found) = meet(first, second);
     assert_eq!(partners, [Some(0), Some(2), Some(3), Some(4)]);
     assert_eq!(found, InOrder::default());
+}
+
+/// The rows got no new numbers when the first one was removed, so the numbers say which it was.
+#[test]
+fn a_number_that_stayed_with_its_row_counts() {
+    let (partners, _) = meet("Name|No\ntea|1\ntea|2\ntea|3", "Name|No\ntea|2\ntea|3");
+    assert_eq!(partners, [None, Some(0), Some(1)]);
+    let (partners, _) = meet("Name|No\nmilk|1\ntea|2\nbread|3", "Name|No\ntea|1\nbread|2");
+    assert_eq!(partners, [None, Some(0), Some(1)]);
 }
 
 /// In a statement of an account one more payment changes the balance in every row below it, and
@@ -245,9 +269,12 @@ proptest! {
         }
         let tables = (table(&first), table(&second));
         let found = matches(&tables.0, &tables.1, &in_order(), cells);
-        for (row, (found, expected)) in partners(&found).into_iter().zip(expected).enumerate() {
-            // A row that was removed can stand where a new one was added.
-            prop_assert!(found == expected || expected.is_none(), "row {}", row);
+        let split = matches_split([&tables.0, &tables.1], &in_order(), cells, Some(SMALL));
+        for found in [&found, &split] {
+            for (row, (found, expected)) in partners(found).iter().zip(&expected).enumerate() {
+                // A row that was removed can stand where a new one was added.
+                prop_assert!(found == expected || expected.is_none(), "row {}", row);
+            }
         }
         let other = matches(&tables.0, &tables.1, &in_order(), usize::MAX);
         prop_assert_eq!(found, other);
@@ -257,10 +284,13 @@ proptest! {
     /// order, and none of them leaves two rows apart that are the same and next to each other.
     #[test]
     fn pairs_never_cross(first in rows(), second in rows(), cells in 1..200_usize) {
-        let found = matches(&table(&first), &table(&second), &in_order(), cells);
-        let pairs: Vec<usize> = partners(&found).into_iter().flatten().collect();
-        prop_assert!(pairs.windows(2).all(|pair| pair[0] < pair[1]));
-        prop_assert_eq!(found.pairs(), pairs.len());
+        let (first, second) = (table(&first), table(&second));
+        for small in [None, Some(SMALL)] {
+            let found = matches_split([&first, &second], &in_order(), cells, small);
+            let pairs: Vec<usize> = partners(&found).into_iter().flatten().collect();
+            prop_assert!(pairs.windows(2).all(|pair| pair[0] < pair[1]));
+            prop_assert_eq!(found.pairs(), pairs.len());
+        }
     }
 }
 

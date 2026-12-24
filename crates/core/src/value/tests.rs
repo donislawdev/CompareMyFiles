@@ -1,5 +1,7 @@
 use super::*;
 use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::ToString;
 
 /// The number or date this text is in both notations, written in a way that is easy to compare.
 fn is_one(first: &str, second: &str) -> [[bool; 2]; 2] {
@@ -135,6 +137,40 @@ fn noise_after_fifteen_digits_is_no_difference_and_a_lost_digit_is() {
     let long = "0.".to_owned() + &"3".repeat(40);
     assert!(!same(&long, "0.333333333333333"));
     assert!(Value::read(&long).is_some_and(|value| value.fits(0) && !value.is_unclear()));
+}
+
+/// Every length a number can have here, with every count of digits that are left.
+#[test]
+fn any_count_of_last_digits_can_become_zeros() {
+    const LONG: &str = "73918264551917364829115637482911564738";
+    let is_cut = |long: &str, short: &str| {
+        let [long, short] = [long, short].map(|text| Value::read(text).expect("a number"));
+        long.is_cut(0, &short, 0)
+    };
+    for digits in 2..=LONG.len() {
+        let long = &LONG[..digits];
+        for kept in 1..digits {
+            let (begin, rest) = long.split_at(kept);
+            let begin = begin.parse::<u128>().expect("digits");
+            let short = |more: u128| {
+                let left = (begin + more).to_string();
+                let sign = if kept > 1 { "." } else { "" };
+                format!("{}{sign}{}E+{}", &left[..1], &left[1..], digits - 1)
+            };
+            let is_rounded_up = rest.as_bytes()[0] >= b'5';
+            assert!(is_cut(long, &short(0)), "{long} {}", short(0));
+            assert_eq!(
+                is_cut(long, &short(1)),
+                is_rounded_up,
+                "{long} {}",
+                short(1)
+            );
+            assert!(!is_cut(long, &short(2)), "{long} {}", short(2));
+            assert!(!is_cut(&format!("-{long}"), &short(0)), "{long}");
+        }
+    }
+    // One digit more, and the number is too long to say anything about it.
+    assert!(!is_cut(&format!("{LONG}1"), "7.3918E+38"));
 }
 
 #[test]

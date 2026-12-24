@@ -16,7 +16,7 @@ pub use compare_core::{
     Plan, PlanProblem, ReadProblem, Reason, Reasons, Renamed, Repeated, RowState, RowsBy, Side,
     Step, Table, Unbalanced, Unclear, ValueKind, is_hidden, is_same_name,
 };
-pub use compare_formats::{Encoding, InputSpec, Layout, can_separate};
+pub use compare_formats::{Encoding, Header, InputSpec, Layout, can_separate};
 use compare_formats::{Reader, Survey};
 pub use outcome::{Outcome, Refusal, Stop};
 pub use work::{Comparison, Progress, Work};

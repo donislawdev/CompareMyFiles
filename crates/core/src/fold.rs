@@ -227,9 +227,11 @@ fn letter(sign: char, set: ReasonSet) -> char {
 }
 
 /// The same for every way to write a letter small or capital, in every language alike: the
-/// German sharp s is `SS` as a capital, and the Greek sigma has two small ones.
+/// German sharp s is `SS` as a capital, and the Greek sigma has two small ones. Only the Turkish
+/// i without a dot stays as it is. It shares a capital with the usual i, but both are small.
 fn without_case(sign: char) -> impl Iterator<Item = char> {
-    let ascii = sign.is_ascii().then(|| sign.to_ascii_lowercase());
+    let is_done = sign.is_ascii() || sign == '\u{131}';
+    let ascii = is_done.then(|| sign.to_ascii_lowercase());
     let other = ascii.is_none().then_some(sign).into_iter();
     let all = other
         .flat_map(char::to_lowercase)

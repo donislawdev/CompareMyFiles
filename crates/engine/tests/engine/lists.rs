@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use compare_engine::{
-    Allowed, CompareSpec, Distance, InputSpec, Items, Notation, Outcome, PlanProblem, RowsBy, Side,
+    Allowed, CompareSpec, Distance, Header, InputSpec, Items, Notation, Outcome, PlanProblem,
+    RowsBy, Side,
 };
 use proptest::prelude::*;
 
@@ -13,6 +14,7 @@ use crate::support::{both, finish};
 const AS_LIST: InputSpec = InputSpec {
     encoding: None,
     separator: None,
+    header: Header::First,
     is_list: true,
 };
 

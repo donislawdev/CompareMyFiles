@@ -56,7 +56,7 @@ impl Lines {
 pub enum Note {
     /// Rows without a single value. They take no part in the comparison.
     EmptyRows(Lines),
-    /// Rows with fewer or more values than the header.
+    /// Rows with fewer or more values than the first one, which is the header of most files.
     UnevenRows {
         shorter: u64,
         longer: u64,
@@ -73,6 +73,11 @@ pub enum Note {
     NamelessColumns { count: usize, first: String },
     /// Names used by more than one column. The later ones got a number. `first` is one of them.
     RepeatedNames { count: usize, first: String },
+    /// The first row looks like a title, and the names of the columns may be in this line.
+    TitleAbove { line: u32 },
+    /// The first row was taken for the names of the columns and has this value in it, so it may be
+    /// data.
+    DataInHeader { value: String },
 }
 
 /// Why a file cannot be read. A line is counted from 1.
@@ -88,6 +93,12 @@ pub enum ReadProblem {
     /// The quotation mark opened in this line is never closed.
     UnclosedQuote {
         line: u32,
+    },
+    /// Somebody said that the names of the columns are in this line, and no row with a value starts
+    /// there. The next one starts in the other line, unless the file has no more of them.
+    NoHeader {
+        line: u32,
+        next: Option<u32>,
     },
     /// More than a table in memory can hold. The limits are in `cells.rs`.
     TooLarge,
@@ -138,6 +149,12 @@ pub enum PlanProblem {
     UnclearKey {
         name: String,
     },
+    /// The same column was left out and given as the key or as one of two names of a column.
+    IgnoredColumn {
+        name: String,
+    },
+    /// Every column that both files have was left out.
+    NothingLeft,
     Unclear(Unclear),
     /// Rows are matched by their order, and no column is in both files, so there is nothing to
     /// compare.

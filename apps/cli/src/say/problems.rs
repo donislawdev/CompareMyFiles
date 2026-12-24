@@ -5,12 +5,13 @@ use std::io;
 use std::path::Path;
 
 use compare_engine::{
-    ColumnPair, KeyGuess, Kind, Ledger, PlanProblem, ReadProblem, Refusal, Side, Table,
+    ColumnPair, Comparison, KeyGuess, Kind, Ledger, PlanProblem, ReadProblem, Refusal, Side, Table,
     is_same_name,
 };
 
+use super::header::{self, Advice};
 use super::{OUR_MISTAKE, command, list, partnered, sign, visible};
-use crate::args::{EMPTY, IN_ORDER, KEY, LIST, SAME_COLUMN, TOLERANCE};
+use crate::args::{EMPTY, HEADER_ROW, IGNORE_COLUMN, IN_ORDER, KEY, LIST, SAME_COLUMN, TOLERANCE};
 use crate::closest::closest;
 
 /// The system answers in its own language, so our sentence goes first.
@@ -48,6 +49,16 @@ pub fn not_read(name: &str, problem: ReadProblem) -> String {
             "the quotation mark opened in line {line} is never closed, so the rest of the file \
              would be one value. Close it, or write a mark that belongs to the value twice"
         ),
+        ReadProblem::NoHeader { line, next } => match next {
+            Some(next) => format!(
+                "line {line} has no names of columns. The next row with values starts in line \
+                 {next}. If the names are there, give {next} after {HEADER_ROW}"
+            ),
+            None => format!(
+                "it has no values in line {line} or below. Give the number of the line with the \
+                 names of the columns after {HEADER_ROW}"
+            ),
+        },
         ReadProblem::TooLarge => "it is too large. One column can have up to 4 GB of text, and \
              the whole table up to 500 million cells"
             .to_owned(),
@@ -81,27 +92,37 @@ pub fn unbalanced(sums: &Ledger) -> String {
     format!("the rows do not add up: {sums:?}\n{OUR_MISTAKE}")
 }
 
-pub fn wrong_settings(names: &[String; 2], refusal: &Refusal) -> String {
+pub fn wrong_settings(names: &[String; 2], comparison: &Comparison, refusal: &Refusal) -> String {
     let Refusal { tables, problems } = refusal;
+    let advice = header::advice(names, comparison, tables.each_ref());
     let mut lines = Vec::new();
     // The names of the columns are shown once for each file, below everything that is wrong.
     let mut show = [false; 2];
     let mut unclear = Vec::new();
+    let mut is_advised = false;
     for problem in problems {
-        lines.extend(wrong_setting(names, tables.each_ref(), problem));
+        lines.extend(wrong_setting(names, tables.each_ref(), problem, &advice));
         match problem {
             PlanProblem::Unclear(one) => unclear.push(*one),
             PlanProblem::UnknownColumn { side, .. } | PlanProblem::UnclearColumn { side, .. } => {
                 show[side.index()] = true;
             }
-            PlanProblem::NoKey { .. } | PlanProblem::NothingInCommon => show = [true; 2],
+            PlanProblem::NoKey { .. } | PlanProblem::NothingInCommon => {
+                show = [true; 2];
+                is_advised = true;
+            }
             PlanProblem::RepeatedKey { .. }
             | PlanProblem::RepeatedColumn { .. }
             | PlanProblem::UnclearKey { .. }
+            | PlanProblem::IgnoredColumn { .. }
+            | PlanProblem::NothingLeft
             | PlanProblem::OnlyForTables => {}
         }
     }
     lines.extend(super::unclear::unclear(names, tables, &unclear));
+    if unclear.is_empty() && !is_advised {
+        lines.extend(header::doubts(names, comparison));
+    }
     for side in Side::BOTH
         .map(Side::index)
         .into_iter()
@@ -121,6 +142,7 @@ fn wrong_setting(
     names: &[String; 2],
     tables: [&Table; 2],
     problem: &PlanProblem,
+    advice: &Advice,
 ) -> Option<String> {
     let text = match problem {
         PlanProblem::Unclear(_) => return None,
@@ -128,12 +150,28 @@ fn wrong_setting(
             "error: '{TOLERANCE}' and '{EMPTY}' are for the values of a table, and these files are \
              lists: they have one value in each line. Leave these options out."
         ),
-        PlanProblem::NothingInCommon => format!(
-            "error: no column is in both files, so there is nothing to compare. The first line of \
-             a table has to have the names of its columns. If a column only has another name in \
-             the second file, give both names after {SAME_COLUMN}, the one in the first file first."
+        PlanProblem::NothingInCommon => {
+            let start = "error: no column is in both files, so there is nothing to compare.";
+            let renamed = format!(
+                "{start} If a column only has another name in the second file, give both names after \
+                 {SAME_COLUMN}, the one in the first file first."
+            );
+            match advice {
+                Advice::Likely(advice) => format!("{start}\n{advice}"),
+                Advice::General(advice) => format!("{renamed}\n{advice}"),
+                Advice::None => renamed,
+            }
+        }
+        PlanProblem::NothingLeft => format!(
+            "error: every column that is in both files is left out with {IGNORE_COLUMN}, so there \
+             is nothing to compare. Keep at least one of them."
         ),
-        PlanProblem::NoKey { best, renamed } => no_key(names, tables, *best, *renamed),
+        PlanProblem::IgnoredColumn { name } => format!(
+            "error: the column '{}' was given after {IGNORE_COLUMN}, so it cannot be given after \
+             {KEY} or {SAME_COLUMN} too. Take one of them out.",
+            visible(name)
+        ),
+        PlanProblem::NoKey { best, renamed } => no_key(names, tables, *best, *renamed, advice),
         PlanProblem::UnknownColumn { side, name } => {
             let i = side.index();
             let known = tables[i].names().iter().map(String::as_str);
@@ -181,12 +219,15 @@ fn no_key(
     tables: [&Table; 2],
     best: Option<KeyGuess>,
     renamed: Option<ColumnPair>,
+    advice: &Advice,
 ) -> String {
     let mut text = "error: the program cannot tell which rows belong together. It looks for a \
                     column with a different value in each row, such as an ID, that has the same \
                     values in both files."
         .to_owned();
-    if let Some(pair) = renamed {
+    if let Advice::Likely(advice) = advice {
+        write!(text, "\n{advice}").expect("text in memory");
+    } else if let Some(pair) = renamed {
         let [first, second] = [pair.first, pair.second];
         let (first, second) = (&tables[0].names()[first], &tables[1].names()[second]);
         write!(
@@ -212,13 +253,8 @@ fn no_key(
         )
         .expect("text in memory");
     }
-    if have_no_name_in_common(tables) {
-        write!(
-            text,
-            "\nThe first line of a table has to have the names of its columns. If these files are \
-             lists instead, with one item in each line, add {LIST}"
-        )
-        .expect("text in memory");
+    if let Advice::General(advice) = advice {
+        write!(text, "\n{advice}").expect("text in memory");
     }
     let own_choice = format!(
         "\nTo choose the column yourself, add {KEY} with its name. When only several columns \
@@ -226,16 +262,6 @@ fn no_key(
          order in both files, {IN_ORDER} matches them without such a column."
     );
     text + &own_choice
-}
-
-/// Whether the first lines look like anything but the headers of two similar tables. In a very wide
-/// table nobody would take a line for an item.
-fn have_no_name_in_common(tables: [&Table; 2]) -> bool {
-    const WIDE: usize = 50;
-    let [first, second] = tables.map(Table::names);
-    let is_wide = first.len().max(second.len()) > WIDE;
-    let is_in_second = |name: &String| second.iter().any(|other| is_same_name(name, other));
-    !is_wide && !first.iter().any(is_in_second)
 }
 
 fn columns(table: &Table) -> String {

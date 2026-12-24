@@ -278,6 +278,7 @@ mod tests {
             by: crate::MatchedBy::GivenKey,
             compared: Vec::new(),
             alone: [columns(&first), columns(&second)],
+            ignored: [Vec::new(), Vec::new()],
             notation: Notation::default(),
             allowed: crate::Allowed::default(),
         };

@@ -114,17 +114,12 @@ impl WrittenNumber {
     /// Whether the last digits of this number became zeros in `short`, as in `1.23457E+15` or in
     /// a spreadsheet, which keeps 15 of them.
     pub fn is_cut(&self, notation: usize, short: &Self, notation_of_short: usize) -> bool {
-        let (Some(long), Some(end)) = (self.exact(notation), short.exact(notation_of_short)) else {
-            return false;
-        };
-        // The place of the last digit that is kept.
-        let unit = long.power + i64::from(self.digits.count) - i64::from(short.kept);
-        let one = Number {
-            negative: false,
-            digits: 1,
-            power: unit,
-        };
-        self.digits.count > short.kept && end.power >= unit && long.is_within(end, one)
+        // Almost no number has so many digits.
+        self.digits.count > short.kept
+            && self
+                .exact(notation)
+                .zip(short.exact(notation_of_short))
+                .is_some_and(|(long, end)| long.ends_in_zeros(self.digits.count - short.kept, end))
     }
 }
 
@@ -132,6 +127,23 @@ impl Number {
     /// Its digits wherever the decimal sign stands, and whether it is below zero.
     pub const fn signed_digits(self) -> (bool, u128) {
         (self.negative, self.digits)
+    }
+
+    /// Whether `end` is this number with zeros in place of so many of its last digits. They are
+    /// never all of its digits, and it has no more than 38 of them, so the powers fit.
+    fn ends_in_zeros(self, lost: u32, end: Self) -> bool {
+        // The last digit of `end` that is not a zero cannot stand in the place of a lost one.
+        let zeros = u32::try_from(end.power - self.power - i64::from(lost)).ok();
+        let power = zeros.and_then(|zeros| 10_u128.checked_pow(zeros));
+        let Some(left) = power.and_then(|power| end.digits.checked_mul(power)) else {
+            return false;
+        };
+        let step = 10_u128.pow(lost);
+        let kept = self.digits / step;
+        let rest = self.digits - kept * step;
+        // Some programs round the last one they keep, others only leave out what comes after it.
+        let is_kept = left == kept || left == kept + 1 && rest >= step - rest;
+        self.negative == end.negative && is_kept
     }
 
     /// Half of the last decimal, so 0.005 for two of them.

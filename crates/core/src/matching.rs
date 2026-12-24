@@ -174,6 +174,7 @@ mod tests {
             by: crate::MatchedBy::GivenKey,
             compared: pairs(compared),
             alone: [Vec::new(), Vec::new()],
+            ignored: [Vec::new(), Vec::new()],
             notation: crate::Notation::default(),
             allowed: crate::Allowed::default(),
         }

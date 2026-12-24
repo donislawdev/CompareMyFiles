@@ -18,6 +18,7 @@ pub struct Columns {
     pub pairs: Vec<ColumnPair>,
     /// Columns only one of the files has, for each file.
     pub alone: [Vec<usize>; 2],
+    ignored: [Vec<usize>; 2],
     notation: Notation,
     allowed: Allowed,
 }
@@ -28,29 +29,35 @@ impl Columns {
     pub fn new(tables: [&Table; 2], spec: &CompareSpec) -> Result<Self, Vec<PlanProblem>> {
         let mut problems = Vec::new();
         let given = given_pairs(tables, &spec.same_columns, &mut problems);
+        let ignored = ignored_columns(tables, &spec.ignored_columns, &mut problems);
         let left = |side: Side| -> Vec<usize> {
-            let table = tables[side.index()];
-            let is_free = |c: &usize| !table.is_blank(*c) && given.iter().all(|p| p.of(side) != *c);
+            let (table, ignored) = (tables[side.index()], &ignored[side.index()]);
+            let is_free = |c: &usize| {
+                !table.is_blank(*c)
+                    && !ignored.contains(c)
+                    && given.iter().all(|p| p.of(side) != *c)
+            };
             (0..table.names().len()).filter(is_free).collect()
         };
         let (mut pairs, alone) = pair_by_name(tables, left(Side::First), left(Side::Second));
-        let mut key: Vec<ColumnPair> = Vec::new();
-        for name in spec.rows.key() {
-            match key_column(tables, &given, name) {
-                Ok(pair)
-                    if key
-                        .iter()
-                        .any(|k| k.first == pair.first || k.second == pair.second) =>
-                {
-                    problems.push(PlanProblem::RepeatedKey { name: name.clone() });
+        let key = key_columns(tables, &given, spec.rows.key(), &mut problems);
+        pairs.extend(&given);
+        for pair in given.iter().chain(&key) {
+            let is_ignored = |side: &Side| ignored[side.index()].contains(&pair.of(*side));
+            if let Some(side) = Side::BOTH.into_iter().find(is_ignored) {
+                let name = tables[side.index()].names()[pair.of(side)].clone();
+                let problem = PlanProblem::IgnoredColumn { name };
+                if !problems.contains(&problem) {
+                    problems.push(problem);
                 }
-                Ok(pair) => key.push(pair),
-                Err(more) => problems.extend(more),
             }
         }
-        pairs.extend(given);
-        if spec.rows == RowsBy::Order && pairs.is_empty() && problems.is_empty() {
-            problems.push(PlanProblem::NothingInCommon);
+        if pairs.is_empty() && problems.is_empty() {
+            if have_one_name(tables, &ignored) {
+                problems.push(PlanProblem::NothingLeft);
+            } else if spec.rows == RowsBy::Order {
+                problems.push(PlanProblem::NothingInCommon);
+            }
         }
         if !problems.is_empty() {
             return Err(problems);
@@ -60,6 +67,7 @@ impl Columns {
             key,
             pairs,
             alone,
+            ignored,
             notation: spec.notation,
             allowed: spec.allowed.clone(),
         })
@@ -74,6 +82,7 @@ impl Columns {
             by,
             compared,
             alone: self.alone,
+            ignored: self.ignored,
             notation: self.notation,
             allowed: self.allowed,
         }
@@ -104,6 +113,66 @@ fn given_pairs(
         }
     }
     given
+}
+
+/// The columns to leave out of each file. A name has to be in at least one of them, and giving it
+/// twice changes nothing.
+fn ignored_columns(
+    tables: [&Table; 2],
+    names: &[String],
+    problems: &mut Vec<PlanProblem>,
+) -> [Vec<usize>; 2] {
+    let mut ignored = [Vec::new(), Vec::new()];
+    for name in names {
+        let found = Side::BOTH.map(|side| find(tables[side.index()], name, side));
+        let is_known = found.iter().any(Result::is_ok);
+        for (columns, found) in ignored.iter_mut().zip(found) {
+            match found {
+                Ok(column) if columns.contains(&column) => {}
+                Ok(column) => columns.push(column),
+                Err(PlanProblem::UnknownColumn { .. }) if is_known => {}
+                Err(problem) => problems.push(problem),
+            }
+        }
+    }
+    ignored
+        .iter_mut()
+        .for_each(|columns| columns.sort_unstable());
+    ignored
+}
+
+/// Whether a column of the first file and one of the second, among these, have the same name.
+fn have_one_name([first, second]: [&Table; 2], columns: &[Vec<usize>; 2]) -> bool {
+    let is_in_second = |name: &String| {
+        let mut names = columns[1].iter().map(|&column| &second.names()[column]);
+        names.any(|other| is_same_name(name, other))
+    };
+    let mut names = columns[0].iter().map(|&column| &first.names()[column]);
+    names.any(is_in_second)
+}
+
+/// The key by the names of its columns.
+fn key_columns(
+    tables: [&Table; 2],
+    given: &[ColumnPair],
+    names: &[String],
+    problems: &mut Vec<PlanProblem>,
+) -> Vec<ColumnPair> {
+    let mut key: Vec<ColumnPair> = Vec::new();
+    for name in names {
+        match key_column(tables, given, name) {
+            Ok(pair)
+                if key
+                    .iter()
+                    .any(|k| k.first == pair.first || k.second == pair.second) =>
+            {
+                problems.push(PlanProblem::RepeatedKey { name: name.clone() });
+            }
+            Ok(pair) => key.push(pair),
+            Err(more) => problems.extend(more),
+        }
+    }
+    key
 }
 
 /// The key by its name. One of two names the person gave to a column is enough.
@@ -200,94 +269,4 @@ fn pair_by_name(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::table::tests::table;
-    use alloc::vec;
-
-    /// The columns, for settings with names as `first=second`.
-    fn columns(
-        first: &str,
-        second: &str,
-        key: &[&str],
-        same: &[&str],
-    ) -> Result<Columns, Vec<PlanProblem>> {
-        let one = |names: &&str| {
-            let (first, second) = names.split_once('=').expect("two names");
-            [first.to_string(), second.to_string()]
-        };
-        let spec = CompareSpec {
-            rows: RowsBy::Key(key.iter().map(ToString::to_string).collect()),
-            same_columns: same.iter().map(one).collect(),
-            ..CompareSpec::default()
-        };
-        Columns::new([&table(first), &table(second)], &spec)
-    }
-
-    fn pair(first: usize, second: usize) -> ColumnPair {
-        ColumnPair { first, second }
-    }
-
-    #[test]
-    fn columns_meet_by_name_in_any_order() {
-        let unclear = columns("Id|Name|id |Old|", " PRICE|ID|id|Name|New", &["Id"], &[]);
-        let (side, name) = (Side::Second, "Id".into());
-        let problem = PlanProblem::UnclearColumn { side, name };
-        assert_eq!(unclear.err(), Some(vec![problem]));
-        let columns = columns("Id|Name|Price|Old", " PRICE|Id|New|name", &["id"], &[]);
-        let columns = columns.expect("fits");
-        assert_eq!(columns.key, [pair(0, 1)]);
-        let key = columns.key.clone();
-        let plan = columns.into_plan(key, MatchedBy::GivenKey);
-        assert_eq!(plan.compared, [pair(1, 3), pair(2, 0)]);
-        assert_eq!(plan.alone, [vec![3], vec![2]]);
-    }
-
-    #[test]
-    fn names_that_differ_only_in_case_do_not_get_crossed() {
-        let columns = columns("k|a|A", "k|A|a", &["k"], &[]).expect("fits");
-        assert_eq!(columns.pairs, [pair(0, 0), pair(1, 2), pair(2, 1)]);
-    }
-
-    #[test]
-    fn every_problem_is_named_at_once() {
-        let key = ["A", "X", "Id", "id"];
-        let problems = columns("Id|A", "Id|B", &key, &["A=Id", "A=Y"]).expect_err("does not fit");
-        let unknown = |side, name: &str| PlanProblem::UnknownColumn {
-            side,
-            name: name.into(),
-        };
-        assert_eq!(
-            problems,
-            [
-                PlanProblem::RepeatedColumn {
-                    side: Side::First,
-                    name: "A".into()
-                },
-                unknown(Side::Second, "Y"),
-                unknown(Side::First, "X"),
-                unknown(Side::Second, "X"),
-                // In the first file `Id` is a column, and in the second one it is a part of `A`.
-                PlanProblem::UnclearKey { name: "Id".into() },
-                PlanProblem::UnclearKey { name: "id".into() },
-            ]
-        );
-        let twice = columns("Id|A", "Id|A", &["Id", "id"], &[]).expect_err("does not fit");
-        assert_eq!(twice, [PlanProblem::RepeatedKey { name: "id".into() }]);
-    }
-
-    #[test]
-    fn a_column_with_two_names_is_the_key_by_either_of_them() {
-        for key in ["Id", "code", "Code"] {
-            let columns = columns("Id|Name", "Name|Code", &[key], &["Id=Code"]).expect("fits");
-            assert_eq!(columns.key, [pair(0, 1)], "{key}");
-            assert_eq!(columns.pairs, [pair(0, 1), pair(1, 0)]);
-        }
-        // Names given by the person go before equal names.
-        let columns = columns("a|b", "a|b", &[], &["a=b"]).expect("fits");
-        assert_eq!(
-            (columns.pairs, columns.alone),
-            (vec![pair(0, 1)], [vec![1], vec![0]])
-        );
-    }
-}
+mod tests;

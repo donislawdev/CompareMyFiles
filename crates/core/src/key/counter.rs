@@ -7,18 +7,30 @@ use crate::{ColumnPair, Side, Table};
 pub fn only_counts(tables: [&Table; 2], pair: ColumnPair) -> bool {
     Side::BOTH.into_iter().all(|side| {
         let table = tables[side.index()];
-        let number = |row| {
-            let cell = table.cell(pair.of(side), row).trim();
-            cell.strip_suffix('.').unwrap_or(cell).parse::<u64>().ok()
-        };
         let mut before = None;
         (0..table.rows()).all(|row| {
-            let now = number(row);
+            let now = number(table, pair.of(side), row);
             let follows = before.is_none_or(|before: u64| now == before.checked_add(1));
             before = now;
             now.is_some() && follows
         })
     })
+}
+
+/// Whether it only counts, and both files begin with the same number. When they do not, the rows
+/// did not get new numbers after the first ones were removed, and a number still says which row
+/// it is.
+pub fn counts_anew(tables: [&Table; 2], pair: ColumnPair) -> bool {
+    let [first, second] = Side::BOTH.map(|side| {
+        let table = tables[side.index()];
+        (table.rows() > 0).then(|| number(table, pair.of(side), 0))
+    });
+    first == second && only_counts(tables, pair)
+}
+
+fn number(table: &Table, column: usize, row: usize) -> Option<u64> {
+    let cell = table.cell(column, row).trim();
+    cell.strip_suffix('.').unwrap_or(cell).parse().ok()
 }
 
 #[cfg(test)]

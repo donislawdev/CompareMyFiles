@@ -1,13 +1,15 @@
 //! What the person says about how the files are written, and about what counts as the same.
 
+use std::mem;
+
 use compare_engine::{
-    Allowed, CompareSpec, DateOrder, DecimalSign, Distance, Encoding, InputSpec, Notation, RowsBy,
-    can_separate,
+    Allowed, CompareSpec, DateOrder, DecimalSign, Distance, Encoding, Header, InputSpec, Notation,
+    RowsBy, can_separate,
 };
 
 use super::{
-    DATES, DECIMAL, EMPTY, IGNORE_CASE, IGNORE_ZEROS, IN_ORDER, ITEMS, KEY, Mistake, SAME_COLUMN,
-    SEPARATOR, TOLERANCE,
+    DATES, DECIMAL, EMPTY, HEADER_ROW, IGNORE_CASE, IGNORE_COLUMN, IGNORE_ZEROS, IN_ORDER, ITEMS,
+    KEY, Mistake, SAME_COLUMN, SEPARATOR, TOLERANCE,
 };
 
 /// Signs that are hard to type, or that a terminal takes for itself.
@@ -18,6 +20,9 @@ pub const SIGNS: [(&str, u8); 5] = [
     ("pipe", b'|'),
     ("space", b' '),
 ];
+
+/// In place of a line, for a file without names of columns.
+pub const NO_HEADER: &str = "none";
 
 /// A part of the items of two lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +80,10 @@ pub fn set(
             DATES => {
                 let order = date_order(value).ok_or_else(wrong)?;
                 notation.dates[file].replace(order).is_some()
+            }
+            HEADER_ROW => {
+                let header = header(value).ok_or_else(wrong)?;
+                mem::replace(&mut inputs[file].header, header) != Header::First
             }
             _ => {
                 let encoding = Encoding::named(value).ok_or_else(wrong)?;
@@ -134,6 +143,8 @@ pub fn not_with_list(spec: &CompareSpec, inputs: &[InputSpec; 2]) -> Vec<Mistake
         (KEY, !spec.rows.key().is_empty()),
         (IN_ORDER, spec.rows == RowsBy::Order),
         (SAME_COLUMN, !spec.same_columns.is_empty()),
+        (IGNORE_COLUMN, !spec.ignored_columns.is_empty()),
+        (HEADER_ROW, inputs.iter().any(|i| i.header != Header::First)),
         (TOLERANCE, spec.allowed.distance.is_some()),
         (EMPTY, !spec.allowed.empty_words.is_empty()),
         (SEPARATOR, inputs.iter().any(|i| i.separator.is_some())),
@@ -160,6 +171,17 @@ fn date_order(value: &str) -> Option<DateOrder> {
         "month-first" => Some(DateOrder::MonthFirst),
         _ => None,
     }
+}
+
+/// A number of a line, or the word for a file without names of columns.
+fn header(value: &str) -> Option<Header> {
+    if value == NO_HEADER {
+        return Some(Header::Absent);
+    }
+    // A number can also be read from `+4`, and nobody writes a line this way.
+    let is_plain = value.bytes().all(|byte| byte.is_ascii_digit());
+    let line = value.parse().ok().filter(|&line| is_plain && line > 0);
+    line.map(Header::In)
 }
 
 fn separator(value: &str) -> Option<u8> {
@@ -204,6 +226,21 @@ mod tests {
         }
         assert_eq!(notation.dates, [None, Some(DateOrder::MonthFirst)]);
         assert_eq!(notation.decimal, [Some(DecimalSign::Comma); 2]);
+    }
+
+    #[test]
+    fn a_header_is_a_line_or_nowhere() {
+        for (value, expected) in [
+            ("1", Some(Header::In(1))),
+            ("0040", Some(Header::In(40))),
+            ("4294967295", Some(Header::In(u32::MAX))),
+            ("none", Some(Header::Absent)),
+        ] {
+            assert_eq!(header(value), expected, "{value:?}");
+        }
+        for value in ["", "0", "-1", "+4", "4294967296", "1.5", "None", "Id", " 4"] {
+            assert_eq!(header(value), None, "{value:?}");
+        }
     }
 
     #[test]

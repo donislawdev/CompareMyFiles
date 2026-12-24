@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use compare_engine::{
-    CompareSpec, Comparison, Encoding, File, InputSpec, Kind, Ledger, Note, Outcome, ReadProblem,
-    RowsBy, Side,
+    CompareSpec, Comparison, Encoding, File, Header, InputSpec, Kind, Ledger, Note, Outcome,
+    ReadProblem, RowsBy, Side,
 };
 use proptest::prelude::*;
 
@@ -90,7 +90,7 @@ fn a_person_can_say_how_a_file_is_saved() {
     let spec = InputSpec {
         encoding: Encoding::named("latin2"),
         separator: Some(b':'),
-        is_list: false,
+        ..InputSpec::default()
     };
     let file = read_bytes(b"a:b\n\xB1,\xA1:2\n", spec, 3).expect("a table");
     assert_eq!(file.table.cell(0, 0), "\u{105},\u{104}");
@@ -250,8 +250,10 @@ proptest! {
         size in 1..99usize,
         given in prop_oneof![Just(None), Just(Some("windows-1250")), Just(Some("utf-8")), Just(Some("utf-16be")), Just(Some("shift_jis"))],
         is_list: bool,
+        header in prop_oneof![Just(Header::First), Just(Header::Absent), (0..9u32).prop_map(Header::In)],
     ) {
-        let spec = InputSpec { encoding: given.and_then(Encoding::named), separator: None, is_list };
+        let encoding = given.and_then(Encoding::named);
+        let spec = InputSpec { encoding, separator: None, header, is_list };
         let answer = |size| read_bytes(&bytes, spec, size).map(|file| (shown(&file), file.notes));
         prop_assert_eq!(answer(size), answer(usize::MAX));
     }

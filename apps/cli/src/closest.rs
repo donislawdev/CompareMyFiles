@@ -1,19 +1,39 @@
 //! The nearest correct word for a mistyped one.
 
-/// The word that needs the fewest letters changed, when it needs only a few.
+/// The word that needs the fewest letters changed, when it needs only a few. Then the only word
+/// that starts like this one, so `--header` is enough for `--header-row`.
 pub fn closest<'a>(given: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let given: Vec<char> = given.to_lowercase().chars().take(LONGEST).collect();
     let allowed = (given.len() / 3).min(2);
-    known
-        .into_iter()
-        .map(|word| (distance(&given, word), word))
-        .filter(|(distance, _)| *distance <= allowed)
-        .min_by_key(|(distance, _)| *distance)
-        .map(|(_, word)| word)
+    let mut nearest = None;
+    let mut longer = Vec::new();
+    for word in known {
+        let distance = distance(&given, word);
+        if distance <= allowed && nearest.is_none_or(|(least, _)| distance < least) {
+            nearest = Some((distance, word));
+        }
+        if longer.len() < 2 && given.len() > SHORTEST && starts_with(word, &given) {
+            longer.push(word);
+        }
+    }
+    let only = if let [word] = longer[..] {
+        Some(word)
+    } else {
+        None
+    };
+    nearest.map(|(_, word)| word).or(only)
 }
+
+/// So few letters start too many words.
+const SHORTEST: usize = 2;
 
 /// A longer text is not a typing mistake, and comparing it would take long.
 const LONGEST: usize = 100;
+
+fn starts_with(word: &str, given: &[char]) -> bool {
+    let mut letters = word.chars().flat_map(char::to_lowercase);
+    given.iter().all(|sign| letters.next() == Some(*sign))
+}
 
 /// How many letters have to be added, removed, replaced or swapped with their neighbour.
 fn distance(given: &[char], word: &str) -> usize {
@@ -49,5 +69,10 @@ mod tests {
         assert_eq!(closest("Products nam", known), Some("Product name"));
         assert_eq!(closest("Ix", known), None);
         assert_eq!(closest("", known), None);
+        assert_eq!(closest("Prod", known), Some("Product name"));
+        assert_eq!(closest("Pr", known), None);
+        let two = ["--ignore-case", "--ignore-zeros", "--header-row"];
+        assert_eq!(closest("--ignore", two), None);
+        assert_eq!(closest("--header", two), Some("--header-row"));
     }
 }

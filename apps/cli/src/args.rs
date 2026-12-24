@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use compare_engine::{CompareSpec, InputSpec, RowsBy};
 
 use crate::closest::closest;
-pub use input::{GROUPS, Group, SIGNS};
+pub use input::{GROUPS, Group, NO_HEADER, SIGNS};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
@@ -63,6 +63,8 @@ pub enum Mistake {
 pub const KEY: &str = "--key";
 pub const IN_ORDER: &str = "--in-order";
 pub const SAME_COLUMN: &str = "--same-column";
+pub const IGNORE_COLUMN: &str = "--ignore-column";
+pub const HEADER_ROW: &str = "--header-row";
 pub const SEPARATOR: &str = "--separator";
 pub const ENCODING: &str = "--encoding";
 pub const DECIMAL: &str = "--decimal";
@@ -79,10 +81,12 @@ const LICENSE: &str = "--license";
 /// In place of a file: what another program writes, or what somebody pastes.
 pub const STANDARD_INPUT: &str = "-";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 17] = [
+pub const OPTIONS: [&str; 19] = [
     KEY,
     IN_ORDER,
     SAME_COLUMN,
+    IGNORE_COLUMN,
+    HEADER_ROW,
     LIST,
     ITEMS,
     IGNORE_CASE,
@@ -98,8 +102,17 @@ pub const OPTIONS: [&str; 17] = [
     VERSION,
     LICENSE,
 ];
-const WITH_VALUE: [&str; 8] = [
-    KEY, ITEMS, TOLERANCE, EMPTY, DECIMAL, DATES, SEPARATOR, ENCODING,
+const WITH_VALUE: [&str; 10] = [
+    KEY,
+    IGNORE_COLUMN,
+    HEADER_ROW,
+    ITEMS,
+    TOLERANCE,
+    EMPTY,
+    DECIMAL,
+    DATES,
+    SEPARATOR,
+    ENCODING,
 ];
 /// Words that will be commands. They are taken from the first version on, so that a script
 /// comparing a file with such a name does not change its meaning later.
@@ -244,6 +257,10 @@ impl Seen {
                 if let RowsBy::Key(names) = &mut self.spec.rows {
                     names.push(name);
                 }
+                Ok(())
+            }
+            Ok(name) if option == IGNORE_COLUMN => {
+                self.spec.ignored_columns.push(name);
                 Ok(())
             }
             Ok(value) if option == ITEMS => input::group(&mut self.items, value),

@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use core::mem;
 use core::ops::Range;
 
-use crate::key::only_counts;
+use crate::key::counts_anew;
 use crate::sample::thinned;
 use crate::{ColumnPair, Matches, Side, Sides, Step};
 use fill::Fill;
@@ -31,6 +31,10 @@ use unique::UniqueRows;
 
 /// A gap with not more pairs of rows than this is matched at once.
 const SMALL: usize = 1_000;
+/// Files with not more pairs of rows than this are one such gap. Every way to match them is
+/// tried in a few milliseconds, and where all rows repeat, runs of them that look the same can
+/// stand in two places by chance.
+const SMALL_FILES: usize = 250_000;
 /// A gap split this many times is not split again, so that the time does not grow with the square
 /// of the rows.
 const DEEPEST: u32 = 16;
@@ -54,6 +58,8 @@ pub struct OrderMatcher {
     /// Gaps that were not looked at yet, and those in which no row is the same.
     waiting: Vec<Gap>,
     left: Vec<Gap>,
+    /// A gap with more pairs of rows than this is split.
+    small: usize,
     /// The large gaps were split a second time.
     is_split_twice: bool,
     stage: Stage,
@@ -76,7 +82,7 @@ impl OrderMatcher {
     pub fn new(sides: Sides) -> Self {
         let tables = [sides.first, sides.second];
         let compared = &sides.plan.compared;
-        let telling = compared.iter().filter(|pair| !only_counts(tables, **pair));
+        let telling = compared.iter().filter(|pair| !counts_anew(tables, **pair));
         let mut columns: Vec<ColumnPair> = telling.copied().collect();
         if columns.is_empty() {
             columns.clone_from(compared);
@@ -91,6 +97,11 @@ impl OrderMatcher {
             signs: Signs::new(rows, by(&columns, Look::Texts)),
             pairs: Pairs::new(rows[0]),
             stage: Stage::Reading(all.parts().collect()),
+            small: if all.pairs() > SMALL_FILES {
+                SMALL
+            } else {
+                SMALL_FILES
+            },
             waiting: Vec::from([all]),
             left: Vec::new(),
             is_split_twice: false,
@@ -185,7 +196,7 @@ impl OrderMatcher {
             if gap.is_one_sided() {
                 continue;
             }
-            if gap.pairs() > SMALL && gap.depth < DEEPEST {
+            if gap.pairs() > self.small && gap.depth < DEEPEST {
                 return Some(UniqueRows::new(gap));
             }
             if gap.pairs() == 1 {
@@ -210,7 +221,7 @@ impl OrderMatcher {
     /// When large gaps are left, no row in them is the same, but in many of their columns the
     /// values can be.
     fn look_closer(&mut self, sides: Sides) -> Stage {
-        let large = self.left.iter().filter(|gap| gap.pairs() > SMALL);
+        let large = self.left.iter().filter(|gap| gap.pairs() > self.small);
         let largest = large.max_by_key(|gap| gap.pairs());
         if let Some(gap) = largest.filter(|_| !self.is_split_twice) {
             let start = Gap {
@@ -235,7 +246,7 @@ impl OrderMatcher {
             Learned::TooFew => return Stage::Splitting(None),
         };
         let all = mem::take(&mut self.left).into_iter();
-        (self.waiting, self.left) = all.partition(|gap| gap.pairs() > SMALL);
+        (self.waiting, self.left) = all.partition(|gap| gap.pairs() > self.small);
         for gap in &mut self.waiting {
             gap.depth = 0;
         }

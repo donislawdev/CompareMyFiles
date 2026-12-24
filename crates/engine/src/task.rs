@@ -12,7 +12,7 @@ pub const CELLS_IN_STEP: usize = 1_000_000;
 
 pub struct Task {
     pub tables: [Table; 2],
-    /// Both files have the same bytes.
+    /// Both files have the same bytes, read in the same way.
     pub identical: bool,
     pub better_key: Option<KeyGuess>,
     pub near_keys: Vec<NearKey>,
