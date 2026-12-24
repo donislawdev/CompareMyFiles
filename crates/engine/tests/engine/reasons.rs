@@ -194,29 +194,67 @@ fn a_long_number_that_lost_its_end_is_named() {
     assert_eq!(cause(long, "1.23456E+16"), "x1 LostDigits>");
     assert_eq!(cause(long, "1.23467E+16"), "x1 Other");
     assert_eq!(cause(long, "12345678901234568"), "x1 Other");
+    // Two digits that changed places leave a zero at the end as well.
+    assert_eq!(cause("6243030000000001", "6243030000000010"), "x1 Other");
+    assert_eq!(cause("-12345678901234567", "12345678901234500"), "x1 Other");
     assert_eq!(cause("1234", "1200"), "x1 Other");
 }
 
 #[test]
 fn a_text_is_cut_off_only_where_all_texts_end() {
-    let long = ["A long name", "Another name", "Short"];
+    let long = ["A longer name", "Another name", "Short"];
     assert_eq!(
-        causes(&long, &["A long ", "Another", "Short"]),
+        causes(&long, &["A longe", "Another", "Short"]),
         "x2 CutOff>"
     );
     // Once is a chance, and so is a length that a longer text has as well.
     assert_eq!(
-        causes(&long, &["A long ", "Another name", "Short"]),
+        causes(&long, &["A longe", "Another name", "Short"]),
         "x1 Other"
     );
     assert_eq!(
-        causes(&long, &["A long ", "Another", "Not so short"]),
+        causes(&long, &["A longe", "Another", "Not so short"]),
         "x3 Other"
     );
     assert_eq!(
         causes(&["Anna Maria", "Ewa Anna"], &["Anna", "Ewa"]),
         "x2 Other"
     );
+}
+
+/// Codes of two letters all end after two letters, and nobody cut them off.
+#[test]
+fn a_text_that_got_something_added_was_not_cut_off() {
+    let states = ["AR", "TX", "NY", "OK", "IL"];
+    assert_eq!(
+        causes(&states, &["AR new", "TX \u{1F642}", "NY new", "OK", "IL"]),
+        "x3 Other"
+    );
+    assert_eq!(
+        causes(&states, &["ARX", "TXX", "NY", "OK", "IL"]),
+        "x2 Other"
+    );
+    assert_eq!(
+        causes(&["10", "20", "ab"], &["10kg", "20kg", "ab"]),
+        "x2 Other"
+    );
+    // Most of them are cut off, one of them inside a word.
+    assert_eq!(
+        causes(&["Win", "New", "San"], &["Winston", "New York", "San"]),
+        "x2 CutOff<"
+    );
+}
+
+#[test]
+fn a_letter_without_its_dot_is_not_a_small_or_a_capital_one() {
+    assert_eq!(cause("Sonoita", "Sono\u{131}ta"), "x1 Other");
+    assert_eq!(cause("SONOITA", "Sonoita"), "x1 Case");
+    let ignore_case = Allowed {
+        case: true,
+        ..Allowed::default()
+    };
+    let found = outcome(&["Sonoita"], &["Sono\u{131}ta"], ignore_case);
+    assert_eq!(list(&found), "x1 Other");
 }
 
 #[test]

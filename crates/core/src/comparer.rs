@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use core::mem;
 
 use crate::differences::{Causes, Found};
-use crate::explain::{Doubt, Explainer, Facts};
+use crate::explain::{Doubt, Explainer, Facts, cut_at};
 use crate::groups::number;
 use crate::habit::Question;
 use crate::judge::{Judge, PairKind};
@@ -100,7 +100,8 @@ impl Comparer {
                 if longest.step(column, cells) == Step::More {
                     Some(Stage::Measuring(facts, longest))
                 } else {
-                    facts.longest = Some(longest.finish());
+                    let doubts = self.doubts.iter().map(|(_, doubt)| doubt);
+                    facts.cut_at = cut_at(longest.finish(), doubts);
                     Some(Stage::Settling(facts))
                 }
             }
@@ -163,10 +164,11 @@ impl Comparer {
     }
 
     fn after_judging(&self, facts: Facts) -> Stage {
-        if self.doubts.iter().any(|(_, doubt)| doubt.is_cut()) {
-            Stage::Measuring(facts, Longest::default())
-        } else {
+        let cut = Side::BOTH.map(|side| self.doubts.iter().any(|(_, doubt)| doubt.is_cut_in(side)));
+        if cut == [false; 2] {
             Stage::Settling(facts)
+        } else {
+            Stage::Measuring(facts, Longest::of(cut))
         }
     }
 

@@ -9,7 +9,7 @@ use crate::empty_word::{is_blank, is_empty_word};
 use crate::fold;
 use crate::judge::Judgement;
 use crate::letters::visible;
-use crate::longest::length;
+use crate::longest::{Length, length};
 use crate::reason::{Reason, ReasonSet, Reasons};
 use crate::value::{Value, ValueKind, Ways};
 use crate::{Notation, Side};
@@ -26,8 +26,14 @@ pub enum Doubt {
     },
     /// Two numbers, and one can be the other with fewer digits.
     Shortened,
-    /// The text of this file has so many characters, and the other one begins with it.
-    Cut(Side, u32),
+    /// The other text begins with the one of this file.
+    Cut {
+        side: Side,
+        /// How long the text of this file is.
+        characters: u32,
+        /// It ends inside a word of the other text.
+        in_word: bool,
+    },
 }
 
 /// What a whole column shows.
@@ -36,8 +42,8 @@ pub struct Facts {
     pub judgement: Option<Judgement>,
     /// The value that made the column a text.
     pub odd: Option<(Side, u32)>,
-    /// How long the longest text of each file is, when some of them can be cut off.
-    pub longest: Option<[u32; 2]>,
+    /// After how many characters the texts of each file were cut off.
+    pub cut_at: [Option<u32>; 2],
 }
 
 pub struct Explainer {
@@ -138,8 +144,13 @@ impl Explainer {
     ) -> Option<Found> {
         let other = Reasons::in_both(Reason::Other);
         let reasons = match (doubt, &facts.judgement) {
-            (Doubt::Cut(side, length), _) => {
-                let is_cut = facts.longest.is_some_and(|all| all[side.index()] == length);
+            (
+                Doubt::Cut {
+                    side, characters, ..
+                },
+                _,
+            ) => {
+                let is_cut = facts.cut_at[side.index()] == Some(characters);
                 let cut_off = Reasons::in_one(Reason::CutOff, side);
                 if is_cut { cut_off } else { other }
             }
@@ -195,23 +206,67 @@ impl Doubt {
 
     /// When one of two different texts is how the other one begins.
     pub fn cut(first: &str, second: &str) -> Option<Self> {
-        if second.starts_with(first) {
-            Some(Self::Cut(Side::First, length(first)))
-        } else if first.starts_with(second) {
-            Some(Self::Cut(Side::Second, length(second)))
-        } else {
-            None
-        }
+        let (side, begin, rest) = match second.strip_prefix(first) {
+            Some(rest) => (Side::First, first, rest),
+            None => (Side::Second, second, first.strip_prefix(second)?),
+        };
+        Some(Self::Cut {
+            side,
+            characters: length(begin),
+            in_word: goes_on(begin, rest),
+        })
     }
 
     pub const fn is_cut(&self) -> bool {
-        matches!(self, Self::Cut(..))
+        matches!(self, Self::Cut { .. })
+    }
+
+    pub fn is_cut_in(&self, file: Side) -> bool {
+        matches!(self, Self::Cut { side, .. } if *side == file)
     }
 
     /// Whether the two are one value when they are read this way.
     pub fn agrees(&self, first: usize, second: usize) -> bool {
         matches!(self, Self::Value { close, .. } if close.has(first, second))
     }
+}
+
+/// Whether a word or a number that ends the first text goes on in the second one.
+fn goes_on(begin: &str, rest: &str) -> bool {
+    let ends = begin.chars().next_back().zip(rest.chars().next());
+    ends.is_some_and(|(before, after)| {
+        before.is_alphabetic() && after.is_alphabetic() || before.is_numeric() && after.is_numeric()
+    })
+}
+
+/// After how many characters the texts of each file were cut off, if they were.
+///
+/// The longest text alone shows nothing. In a column of codes with two letters every text is the
+/// longest one, and `AR` next to `AR (new)` got something added. So most of the texts that are so
+/// long have to be the beginning of another one, and one of them has to end inside a word.
+pub fn cut_at<'a>(
+    longest: [Length; 2],
+    doubts: impl Iterator<Item = &'a Doubt>,
+) -> [Option<u32>; 2] {
+    let mut cuts = [0_u32; 2];
+    let mut is_in_word = [false; 2];
+    for doubt in doubts {
+        if let Doubt::Cut {
+            side,
+            characters,
+            in_word,
+        } = doubt
+            && *characters == longest[side.index()].characters
+        {
+            cuts[side.index()] += 1;
+            is_in_word[side.index()] |= in_word;
+        }
+    }
+    Side::BOTH.map(|side| {
+        let Length { characters, texts } = longest[side.index()];
+        let is_most = cuts[side.index()] > texts / 2;
+        (is_most && is_in_word[side.index()]).then_some(characters)
+    })
 }
 
 impl Facts {
