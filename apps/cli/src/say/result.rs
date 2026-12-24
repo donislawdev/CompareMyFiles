@@ -41,7 +41,10 @@ pub fn result(
         first.alone,
         second.alone,
     );
-    let below = moved(outcome).into_iter().chain(only_in_one(outcome));
+    let below = moved(outcome)
+        .into_iter()
+        .chain(only_in_one(outcome))
+        .chain(left_out(outcome));
     below.for_each(|said| line(&mut text, &said));
     for renamed in &outcome.renamed {
         let [first, second] = names_of(tables, renamed.pair);
@@ -101,10 +104,27 @@ fn only_in_one(outcome: &Outcome) -> impl Iterator<Item = String> {
     })
 }
 
+/// Columns the person did not want to compare. One name stands for the column of both files.
+fn left_out(outcome: &Outcome) -> Option<String> {
+    let [first, second] = [0, 1].map(|i| {
+        let names = outcome.tables[i].names();
+        let columns = outcome.plan.ignored[i].iter();
+        columns
+            .map(|&column| names[column].as_str())
+            .collect::<Vec<_>>()
+    });
+    let is_new = |name: &&str| !first.iter().any(|other| is_same_name(name, other));
+    let only_second = second.into_iter().filter(is_new).collect::<Vec<_>>();
+    let all = [first.as_slice(), &only_second].concat();
+    (!all.is_empty()).then(|| format!("Columns left out: {}", list(all.into_iter())))
+}
+
 /// The plan, before any number that depends on it.
 fn matched_by(tables: [&Table; 2], outcome: &Outcome) -> String {
     let plan = &outcome.plan;
+    let is_left_out = plan.ignored.iter().any(|columns| !columns.is_empty());
     let compared = match plan.compared.len() {
+        0 if is_left_out => "No other column was compared.".to_owned(),
         0 => "No other column is in both files, so nothing else was compared.".to_owned(),
         columns => format!("Columns compared: {columns}."),
     };

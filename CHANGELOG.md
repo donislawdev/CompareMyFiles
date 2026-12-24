@@ -41,6 +41,12 @@ files.
   `--in-order`, and rows are matched by the order they stand in. One row more or one row less does not
   spoil the rest, also when it changes the balance in every row below. The result says how many rows only
   moved to another place, and when it is not sure which rows belong together.
+- The names of the columns do not have to be in the first line. For a report with a title above the table
+  there is `--header-row 4`, and `--header-row none` is for a file without any names: its columns are called
+  A, B, C, as in Excel, and its first row is compared too. When a file looks like one of these, the result
+  says so and gives the option to add.
+- `--ignore-column "Last changed"` leaves a column out, so it is not a difference any more. The result names
+  every column that was left out.
 - When a column has another name in the second file, such as `Price` and `Cost`, the program notices that
   the values are the same and says in how many rows. `--same-column Price Cost` compares the two.
 - A key that leads almost nowhere is called out, with a better one if there is one.

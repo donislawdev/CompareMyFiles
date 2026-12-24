@@ -10,14 +10,15 @@ use alloc::vec::Vec;
 
 use crate::{Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
 
-/// Rows of values under a header, or a list without one. Taking the same cells for the other of
-/// the two does not copy them and does not read the file again.
+/// Rows of values, most often under a header, or the items of a list. Taking the same cells for
+/// a list does not copy them and does not read the file again.
 #[derive(Debug, Clone)]
 pub struct Table {
     cells: Arc<Cells>,
     names: Vec<String>,
-    /// The first row with a value is the header of a table.
+    /// The first row with a value is the header, unless the file has none.
     header_rows: usize,
+    is_list: bool,
 }
 
 impl Table {
@@ -32,8 +33,27 @@ impl Table {
             cells: Arc::new(cells),
             names,
             header_rows: 1,
+            is_list: false,
         };
         Ok((table, notes))
+    }
+
+    /// A table without names of columns, so they are called by their letters.
+    ///
+    /// # Errors
+    /// `Empty` when there is not even one row.
+    pub fn without_header(cells: Cells) -> Result<(Self, Vec<Note>), ReadProblem> {
+        if cells.rows() == 0 {
+            return Err(ReadProblem::Empty);
+        }
+        let count = cells.columns().iter().filter(|c| c.is_empty()).count();
+        let table = Self {
+            names: (0..cells.columns().len()).map(letters).collect(),
+            is_list: false,
+            ..Self::of_items(cells)
+        };
+        let notes = (count > 0).then_some(Note::EmptyColumns { count });
+        Ok((table, notes.into_iter().collect()))
     }
 
     /// A list: every row is an item, the first one too. Without a row it is an empty list.
@@ -43,6 +63,7 @@ impl Table {
             cells: Arc::new(cells),
             names: vec![letters(0)],
             header_rows: 0,
+            is_list: true,
         }
     }
 
@@ -55,6 +76,7 @@ impl Table {
             cells: Arc::clone(&self.cells),
             names: (0..self.names.len()).map(letters).collect(),
             header_rows: 0,
+            is_list: true,
         };
         columns.next().is_none().then_some((list, column))
     }
@@ -62,10 +84,10 @@ impl Table {
     /// Whether every row is an item, the first one too.
     #[must_use]
     pub const fn is_list(&self) -> bool {
-        self.header_rows == 0
+        self.is_list
     }
 
-    /// Rows below the header that have a value.
+    /// Rows that have a value, without the header.
     #[must_use]
     pub fn rows(&self) -> usize {
         self.cells.rows() - self.header_rows
@@ -183,7 +205,7 @@ pub(crate) mod tests {
         Table::new(cells(text)).expect("a header").0
     }
 
-    fn cells(text: &str) -> Cells {
+    pub(crate) fn cells(text: &str) -> Cells {
         let mut builder = CellsBuilder::default();
         for (row, line) in text.lines().zip(1..) {
             for cell in row.split('|') {
@@ -237,6 +259,17 @@ pub(crate) mod tests {
     fn a_header_alone_is_a_table_and_nothing_is_not() {
         assert_eq!(table("Id|Name").rows(), 0);
         assert_eq!(Table::new(cells("\n|\n")).err(), Some(ReadProblem::Empty));
+    }
+
+    #[test]
+    fn a_table_without_names_has_its_first_row_as_data() {
+        let (table, notes) = Table::without_header(cells("Tea||5|\n||6|")).expect("a row");
+        assert_eq!(table.names(), ["A", "B", "C"]);
+        assert_eq!((table.rows(), table.is_list()), (2, false));
+        assert_eq!((table.cell(0, 0), table.line(1)), ("Tea", 2));
+        assert_eq!(notes, [Note::EmptyColumns { count: 1 }]);
+        let nothing = Table::without_header(cells("\n")).err();
+        assert_eq!(nothing, Some(ReadProblem::Empty));
     }
 
     #[test]

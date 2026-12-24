@@ -5,8 +5,10 @@
 //! reads such a mark to the end of the file, both silently. In the tests it is the second
 //! opinion about everything else.
 
-use compare_core::{CellsBuilder, Lines, Note, ReadProblem, Table};
+use compare_core::{Cells, CellsBuilder, Lines, Note, ReadProblem, Table, doubt};
 use memchr::{memchr, memchr2, memchr2_iter, memchr3};
+
+use crate::{Header, Layout};
 
 const QUOTE: u8 = b'"';
 
@@ -20,7 +22,7 @@ pub struct CsvReader {
     line: u32,
     row: Row,
     cells: CellsBuilder,
-    /// The number of cells in the header.
+    /// The number of cells in the first row with a value.
     width: usize,
     uneven: Uneven,
     after_quote: Lines,
@@ -29,8 +31,8 @@ pub struct CsvReader {
 /// Where the last piece ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
-    /// In a line that is not data.
-    Skipped,
+    /// In a line that is not data, with so many of them left.
+    Skipped { left: u32 },
     /// Before a cell.
     Start,
     /// In a cell, or in the rest of a quoted one.
@@ -55,14 +57,13 @@ struct Uneven {
 }
 
 impl CsvReader {
-    pub fn new(separator: Option<u8>, skip_first_line: bool) -> Self {
+    pub fn new(separator: Option<u8>, skipped: u32) -> Self {
         Self {
             // Without a separator only the end of a line ends a value.
             separator: separator.unwrap_or(b'\n'),
-            place: if skip_first_line {
-                Place::Skipped
-            } else {
-                Place::Start
+            place: match skipped {
+                0 => Place::Start,
+                left => Place::Skipped { left },
             },
             after_return: false,
             line: 1,
@@ -75,8 +76,8 @@ impl CsvReader {
     }
 
     /// The start of a file read with this separator. The last row may have no line end.
-    pub fn sample(text: &str, separator: u8) -> Option<Self> {
-        let mut reader = Self::new(Some(separator), false);
+    pub fn sample(text: &str, separator: u8, skipped: u32) -> Option<Self> {
+        let mut reader = Self::new(Some(separator), skipped);
         let read = reader.take(text).and_then(|()| reader.take("\n"));
         read.is_ok().then_some(reader)
     }
@@ -85,7 +86,11 @@ impl CsvReader {
         self.line
     }
 
-    /// The number of cells in the header, once it was read.
+    pub fn into_cells(self) -> Cells {
+        self.cells.finish()
+    }
+
+    /// The number of cells in the first row, once it was read.
     pub const fn width(&self) -> usize {
         self.width
     }
@@ -134,29 +139,25 @@ impl CsvReader {
                     self.place = Place::Plain;
                     at
                 }
-                Place::Skipped => self.skip(bytes, at),
+                Place::Skipped { left } => self.skip(bytes, at, left),
             };
         }
         Ok(())
     }
 
-    pub fn finish(mut self, is_list: bool) -> Result<(Table, Vec<Note>), ReadProblem> {
+    pub fn finish(mut self, layout: &Layout) -> Result<(Table, Vec<Note>), ReadProblem> {
         match self.place {
             Place::Quoted { opened } => return Err(ReadProblem::UnclosedQuote { line: opened }),
             Place::Start if self.row.cells == 0 => {}
-            Place::Skipped => {}
+            Place::Skipped { .. } => {}
             _ => {
                 self.end_cell();
                 self.end_row();
             }
         }
         let cells = self.cells.finish();
-        let (table, names) = if is_list {
-            (Table::of_items(cells), Vec::new())
-        } else {
-            Table::new(cells)?
-        };
         let mut notes = Vec::new();
+        let (table, names) = table(cells, layout, &mut notes)?;
         if !table.empty_rows().is_empty() {
             notes.push(Note::EmptyRows(table.empty_rows().clone()));
         }
@@ -220,13 +221,16 @@ impl CsvReader {
         Ok(from + piece.len() + 1)
     }
 
-    fn skip(&mut self, bytes: &[u8], from: usize) -> usize {
+    fn skip(&mut self, bytes: &[u8], from: usize, left: u32) -> usize {
         let Some(length) = memchr2(b'\n', b'\r', &bytes[from..]) else {
             return bytes.len();
         };
-        self.line += 1;
+        self.line = self.line.saturating_add(1);
         self.row.line = self.line;
-        self.place = Place::Start;
+        self.place = match left {
+            0 | 1 => Place::Start,
+            more => Place::Skipped { left: more - 1 },
+        };
         self.after_line_end(bytes, from + length)
     }
 
@@ -268,6 +272,32 @@ impl CsvReader {
             self.uneven.shorter += u64::from(shorter);
             self.uneven.longer += u64::from(longer);
             self.uneven.lines.add(row.line);
+        }
+    }
+}
+
+/// The table with the notes about its names. What is doubtful about its first row goes to `doubts`.
+fn table(
+    cells: Cells,
+    layout: &Layout,
+    doubts: &mut Vec<Note>,
+) -> Result<(Table, Vec<Note>), ReadProblem> {
+    if layout.is_list {
+        return Ok((Table::of_items(cells), Vec::new()));
+    }
+    match layout.header {
+        Header::Absent => Table::without_header(cells),
+        Header::First => {
+            let below = layout.table_below.map(|line| Note::TitleAbove { line });
+            doubts.extend(below.or_else(|| doubt(&cells)));
+            Table::new(cells)
+        }
+        Header::In(line) => {
+            let next = (cells.rows() > 0).then(|| cells.line(0));
+            if next != Some(line) {
+                return Err(ReadProblem::NoHeader { line, next });
+            }
+            Table::new(cells)
         }
     }
 }

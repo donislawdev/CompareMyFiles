@@ -8,7 +8,7 @@ use compare_core::{
 use crate::comparing::{Comparing, Found};
 use crate::pairing::Pairing;
 use crate::task::{ROWS_IN_STEP, Task};
-use crate::{File, Outcome, Refusal, Stop};
+use crate::{File, Header, Outcome, Refusal, Stop};
 
 /// Two files that were read. They can be compared again with other settings.
 #[derive(Debug)]
@@ -37,14 +37,20 @@ enum Stage {
 }
 
 impl Comparison {
-    /// Two files with one column each are lists, unless the person said how to match the rows of
-    /// two tables.
+    /// Two files with one column each are lists, unless the person said something about their
+    /// header or about matching the rows of two tables.
     ///
     /// # Errors
     /// Every reason why these settings do not fit these files, as far as names can tell.
     pub fn start(&self, spec: &CompareSpec) -> Result<Work, Refusal> {
         let files = [&self.first.table, &self.second.table];
-        let are_tables = spec.rows != RowsBy::default() || !spec.same_columns.is_empty();
+        let layouts = [self.first.layout, self.second.layout];
+        // The same bytes read in two ways are two different tables.
+        let identical = self.identical && layouts[0] == layouts[1];
+        let are_tables = spec.rows != RowsBy::default()
+            || !spec.same_columns.is_empty()
+            || !spec.ignored_columns.is_empty()
+            || layouts.iter().any(|l| matches!(l.header, Header::In(_)));
         if let [Some((one, first)), Some((other, second))] = files.map(Table::as_list)
             && !are_tables
         {
@@ -54,14 +60,14 @@ impl Comparison {
                 return Err(Refusal { tables, problems });
             }
             let plan = Plan::of_lists(ColumnPair { first, second }, spec);
-            let task = Task::new(tables, self.identical);
+            let task = Task::new(tables, identical);
             let stage = Stage::pairing(&task, plan);
             return Ok(Work { task, stage });
         }
         let tables = files.map(Clone::clone);
-        match Planner::new(files, spec, self.identical) {
+        match Planner::new(files, spec, identical) {
             Ok(planner) => Ok(Work {
-                task: Task::new(tables, self.identical),
+                task: Task::new(tables, identical),
                 stage: Stage::Planning(Box::new(planner)),
             }),
             Err(problems) => Err(Refusal { tables, problems }),

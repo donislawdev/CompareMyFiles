@@ -18,6 +18,16 @@ pub fn same_column(first: &str, second: &str) -> String {
     option(SAME_COLUMN, &[first, second])
 }
 
+/// `--same-column A Id --same-column B Name`. Nothing when one of the names cannot be copied.
+pub fn same_columns<'a>(pairs: impl Iterator<Item = (&'a str, &'a str)>) -> Option<String> {
+    let one = |(first, second)| {
+        let is_safe = can_be_copied(first) && can_be_copied(second);
+        is_safe.then(|| same_column(first, second))
+    };
+    let all: Option<Vec<String>> = pairs.map(one).collect();
+    Some(all?.join(" "))
+}
+
 pub fn tolerance(distance: Distance) -> String {
     format!("{TOLERANCE} {distance}")
 }

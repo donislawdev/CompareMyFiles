@@ -4,7 +4,7 @@ use compare_core::ReadProblem;
 
 use crate::csv::CsvReader;
 
-const COMMON: [u8; 4] = *b",;\t|";
+pub const COMMON: [u8; 4] = *b",;\t|";
 
 /// Whether a sign can stand between values. A letter or a digit would be a slip of the hand,
 /// and a quotation mark and a line end have their own meaning.
@@ -23,14 +23,21 @@ pub fn setting(text: &str) -> Option<u8> {
     }
 }
 
-/// The sign that splits the text into rows as wide as the first one. `None` when none does,
-/// so every row is one value.
+/// The sign that splits the text below the skipped lines into rows as wide as the first one.
+/// `None` when none does, so every row is one value.
 ///
 /// # Errors
 /// `UnclearSeparator` when two signs do. In `Price, net;Pieces` over `1,50;3` a person sees
 /// the right one, and a program can only guess.
-pub fn recognise(text: &str) -> Result<Option<u8>, ReadProblem> {
-    let read = COMMON.map(|sign| (sign, CsvReader::sample(text, sign)));
+pub fn recognise(text: &str, skipped: u32) -> Result<Option<u8>, ReadProblem> {
+    let read = COMMON.map(|sign| (sign, CsvReader::sample(text, sign, skipped)));
+    let has_rows = |(_, sample): &(u8, Option<CsvReader>)| {
+        sample.as_ref().is_some_and(|sample| sample.rows() > 0)
+    };
+    if skipped > 0 && !read.iter().any(has_rows) {
+        // The header is somewhere below this text, so the lines above it have to tell.
+        return recognise(text, 0);
+    }
     let mut fitting = read.iter().filter(|(_, sample)| {
         // At least half of the rows have to agree, because some files have uneven rows.
         let fits = |s: &CsvReader| s.width() >= 2 && s.uneven_rows() * 2 <= s.rows();
@@ -69,8 +76,17 @@ mod tests {
             ("one\ntwo\n", None),
             (";;\n;;\n", Some(b';')),
         ] {
-            assert_eq!(recognise(text), Ok(expected), "{text:?}");
+            assert_eq!(recognise(text, 0), Ok(expected), "{text:?}");
         }
+    }
+
+    #[test]
+    fn lines_above_the_header_do_not_decide() {
+        let text = "Sales, May\nOslo, Rome\n\nId;Price\n1;5,50\n2;6,00\n";
+        assert_eq!(recognise(text, 0), Ok(Some(b',')));
+        assert_eq!(recognise(text, 3), Ok(Some(b';')));
+        // Nothing is seen of the table yet.
+        assert_eq!(recognise(text, 99), recognise(text, 0));
     }
 
     #[test]
@@ -78,7 +94,7 @@ mod tests {
         for text in ["Price, net;Pieces\n1,50;3\n", "a;b,c"] {
             let (first, second) = (b',', b';');
             let unclear = ReadProblem::UnclearSeparator { first, second };
-            assert_eq!(recognise(text), Err(unclear), "{text:?}");
+            assert_eq!(recognise(text, 0), Err(unclear), "{text:?}");
         }
     }
 

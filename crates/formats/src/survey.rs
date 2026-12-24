@@ -3,7 +3,7 @@
 use compare_core::{Kind, ReadProblem, Step};
 
 use crate::encoding::{Encoding, Letters};
-use crate::{FirstLine, InputSpec, Layout, separator};
+use crate::{Header, InputSpec, Layout, separator, title};
 
 /// The start of the file, from which the separator is found.
 const SAMPLE: usize = 256 << 10;
@@ -75,31 +75,41 @@ impl Survey {
         if MARKUP.iter().any(begins) {
             return Err(ReadProblem::Unsupported(Kind::Markup));
         }
-        if self.spec.is_list {
-            return Ok(Layout {
-                encoding,
-                guessed,
-                separator: None,
-                first_line: FirstLine::Item,
-            });
+        let header = self.spec.header;
+        let plain = Layout {
+            encoding,
+            guessed,
+            separator: None,
+            header,
+            is_list: self.spec.is_list,
+            skipped: 0,
+            table_below: None,
+        };
+        if plain.is_list {
+            return Ok(plain);
         }
         // The last row of the sample may be cut, and then it says nothing.
         let end = text.rfind(['\n', '\r']).filter(|_| self.goes_on);
         let whole_rows = end.map_or(&*text, |end| &text[..end]);
         let setting = separator::setting(whole_rows);
+        let above = match header {
+            Header::In(line) => line.saturating_sub(1),
+            Header::First | Header::Absent => 0,
+        };
+        let skipped = above.max(u32::from(setting.is_some()));
         let separator = match self.spec.separator.or(setting) {
             Some(sign) => Some(sign),
-            None => separator::recognise(whole_rows)?,
+            None => separator::recognise(whole_rows, skipped)?,
         };
+        // Somebody who gave the separator sees the title as a row of the table.
+        let may_have_title = self.spec.separator.or(setting).is_none() && header == Header::First;
         Ok(Layout {
-            encoding,
-            guessed,
             separator,
-            first_line: if setting.is_some() {
-                FirstLine::Setting
-            } else {
-                FirstLine::Header
-            },
+            skipped,
+            table_below: may_have_title
+                .then(|| title::table_below(whole_rows))
+                .flatten(),
+            ..plain
         })
     }
 }

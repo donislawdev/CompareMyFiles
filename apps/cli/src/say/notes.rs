@@ -1,8 +1,8 @@
 //! What was unusual about the files, below the result.
 
-use compare_engine::{Comparison, InOrder, Layout, Lines, Note, Outcome, Side};
+use compare_engine::{Comparison, Header, InOrder, Layout, Lines, Note, Outcome, Side};
 
-use super::{command, count, names_of, partnered, rows, sign, visible};
+use super::{command, count, header, names_of, partnered, rows, sign, visible};
 use crate::args::KEY;
 
 pub fn line(text: &mut String, line: &str) {
@@ -50,6 +50,7 @@ fn all_notes(
             command::key(name)
         ));
     }
+    all.extend(header::doubts(names, comparison));
     all.extend(outcome.matches.in_order.iter().flat_map(in_order));
     for (i, file) in [&comparison.first, &comparison.second]
         .into_iter()
@@ -59,13 +60,16 @@ fn all_notes(
         all.extend(answered.iter().map(|note| format!("{}: {note}", names[i])));
         let mut add = |note: String| all.push(format!("{}: {note}.", names[i]));
         let is_list = outcome.plan.is_list();
-        layout(&file.layout, is_list).into_iter().for_each(&mut add);
+        let place = header::place(file).filter(|_| !is_list);
+        let layout = layout(&file.layout, is_list);
+        place.into_iter().chain(layout).for_each(&mut add);
         // A list has no header, so no row of it is shorter or longer than one.
         let is_about_it = |note: &&Note| !is_list || !matches!(note, Note::UnevenRows { .. });
         file.notes
             .iter()
             .filter(is_about_it)
-            .for_each(|n| add(note(n)));
+            .filter_map(|note| said(note, &file.layout))
+            .for_each(&mut add);
         let without_key = outcome.matches.without_key[i] as u64;
         if without_key > 0 && is_list {
             add(format!(
@@ -157,8 +161,10 @@ fn places(lines: &Lines) -> String {
     }
 }
 
-fn note(note: &Note) -> String {
-    match note {
+/// Nothing for what is said above all notes about the files.
+fn said(note: &Note, layout: &Layout) -> Option<String> {
+    let text = match note {
+        Note::TitleAbove { .. } | Note::DataInHeader { .. } => return None,
         Note::EmptyRows(lines) => format!(
             "{} skipped, in {}",
             count(lines.count, "empty row was", "empty rows were"),
@@ -174,8 +180,12 @@ fn note(note: &Note) -> String {
             let longer = (*longer > 0)
                 .then(|| count(*longer, "row has more values", "rows have more values"));
             let both: Vec<String> = [shorter, longer].into_iter().flatten().collect();
+            let first = match layout.header {
+                Header::Absent => "first row",
+                Header::First | Header::In(_) => "header",
+            };
             format!(
-                "{} than the header, in {}",
+                "{} than the {first}, in {}",
                 both.join(" and "),
                 places(lines)
             )
@@ -209,7 +219,8 @@ fn note(note: &Note) -> String {
             self::count(*count as u64, "name is", "names are"),
             visible(first)
         ),
-    }
+    };
+    Some(text)
 }
 
 #[cfg(test)]

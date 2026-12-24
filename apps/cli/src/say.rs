@@ -4,6 +4,7 @@
 mod causes;
 mod command;
 mod example;
+mod header;
 mod lists;
 mod near;
 mod notes;
@@ -20,8 +21,8 @@ pub use result::result;
 use compare_engine::{ColumnPair, KeyGuess, Table};
 
 use crate::args::{
-    DATES, DECIMAL, EMPTY, EXACT, IN_ORDER, ITEMS, KEY, LIST, Mistake, SAME_COLUMN, SEPARATOR,
-    SIGNS, TOLERANCE,
+    DATES, DECIMAL, EMPTY, EXACT, HEADER_ROW, IN_ORDER, ITEMS, KEY, LIST, Mistake, SAME_COLUMN,
+    SEPARATOR, SIGNS, TOLERANCE,
 };
 
 pub const HELP: &str = "\
@@ -46,6 +47,13 @@ Options:
       --same-column NAME NAME
                         One column that has two names: the name in the first file and then
                         the name in the second file
+      --ignore-column NAME
+                        Leave this column out of the comparison, in both files. Give it more
+                        than once for more columns
+      --header-row LINE The number of the line with the names of the columns, for a file that
+                        has a title or something else above them. Nothing above that line is
+                        compared. For a file without names of columns give none: its columns
+                        are called A, B, C, as in Excel, and its first row is compared too
       --list            Both files are lists: every line is one item, whatever signs are in it.
                         Needed only when the program takes a list for a table
       --items GROUP     For lists: write only the items of one group, one in each line, ready to
@@ -71,8 +79,8 @@ Options:
   -V, --version         Show the version
       --license         Show the license
 
---decimal, --dates, --separator and --encoding can be for only one of the files:
---encoding second=windows-1250
+--header-row, --decimal, --dates, --separator and --encoding can be for only one of the files:
+--header-row first=4 --encoding second=windows-1250
 --ignore-case and --ignore-zeros are for every column, the key too. --tolerance and --empty are
 for the values that are compared, and not for the key or for lists. None of them goes together
 with --exact.
@@ -183,6 +191,10 @@ fn allowed_values(option: &str) -> &'static str {
         DATES => "Give day-first or month-first",
         TOLERANCE => {
             "Give a number that is not negative, with a point before the fraction, such as 0.01"
+        }
+        HEADER_ROW => {
+            "Give the number of the line with the names of the columns, such as 4, or none for a \
+             file without them"
         }
         ITEMS => "Give first, second, both or repeated",
         EMPTY => {

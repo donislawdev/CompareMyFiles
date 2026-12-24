@@ -11,6 +11,7 @@ mod encoding;
 mod reader;
 mod separator;
 mod survey;
+mod title;
 
 pub use encoding::Encoding;
 pub use reader::Reader;
@@ -23,8 +24,21 @@ pub use survey::Survey;
 pub struct InputSpec {
     pub encoding: Option<Encoding>,
     pub separator: Option<u8>,
+    pub header: Header,
     /// Every line is one item of a list, whatever signs are in it. The first one is an item too.
     pub is_list: bool,
+}
+
+/// Where the names of the columns are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Header {
+    /// Nobody said it, so they are in the first row with a value.
+    #[default]
+    First,
+    /// In the row that starts in this line, counted from 1. What is above is not data.
+    In(u32),
+    /// Nowhere. The first row is data like all the others.
+    Absent,
 }
 
 /// How a file is read, whether somebody said so or it was found out.
@@ -35,16 +49,11 @@ pub struct Layout {
     pub guessed: bool,
     /// `None` when every row is one value.
     pub separator: Option<u8>,
-    first_line: FirstLine,
-}
-
-/// What the first line of a file is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FirstLine {
-    /// The names of the columns.
-    Header,
-    /// `sep=;`, which tells Excel the separator and is not data.
-    Setting,
-    /// An item like all the others, because the person said that this is a list.
-    Item,
+    pub header: Header,
+    is_list: bool,
+    /// Lines at the start that are not data: those above the header, and `sep=;`, which tells
+    /// Excel the separator.
+    skipped: u32,
+    /// The line where a table seems to start, when it is not the first one.
+    table_below: Option<u32>,
 }

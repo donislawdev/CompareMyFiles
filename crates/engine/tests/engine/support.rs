@@ -35,9 +35,8 @@ pub fn both(files: [&[u8]; 2], spec: InputSpec) -> Comparison {
 /// Two files with commas between the values.
 pub fn pair(first: &str, second: &str) -> Comparison {
     let spec = InputSpec {
-        encoding: None,
         separator: Some(b','),
-        is_list: false,
+        ..InputSpec::default()
     };
     let files = both([first.as_bytes(), second.as_bytes()], spec);
     Comparison {

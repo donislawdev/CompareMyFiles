@@ -74,9 +74,43 @@ fn lines(first: &[u32]) -> Lines {
 /// A file that is read, with the last value of its first column and the notes.
 type Odd = (&'static str, &'static str, Vec<Note>);
 
-fn odd() -> [Odd; 6] {
+fn odd() -> [Odd; 9] {
     let unreadable = |line| vec![Note::UnreadableCharacters(lines(&[line]))];
+    let empty = |line| Note::EmptyRows(lines(&[line]));
     [
+        (
+            "title-above.csv",
+            "2;Milk;6",
+            // With commas in the title and in the prices the comma seems to split the file.
+            vec![
+                Note::TitleAbove { line: 4 },
+                empty(3),
+                Note::UnevenRows {
+                    shorter: 2,
+                    longer: 0,
+                    lines: lines(&[2, 4]),
+                },
+            ],
+        ),
+        (
+            "title-from-excel.csv",
+            "2",
+            vec![
+                Note::TitleAbove { line: 3 },
+                empty(2),
+                Note::NamelessColumns {
+                    count: 2,
+                    first: "B".into(),
+                },
+            ],
+        ),
+        (
+            "no-header.csv",
+            "3",
+            vec![Note::DataInHeader {
+                value: "5.50".into(),
+            }],
+        ),
         ("one-column.csv", "Nowak", vec![]),
         (
             "lost-quote.csv",

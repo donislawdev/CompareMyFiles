@@ -16,6 +16,7 @@ fn settings(key: &[&str], same_columns: &[[&str; 2]]) -> CompareSpec {
             .iter()
             .map(|names| names.map(str::to_owned))
             .collect(),
+        ignored_columns: Vec::new(),
         notation: Notation::default(),
         allowed: Allowed::default(),
     }

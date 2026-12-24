@@ -16,6 +16,8 @@ pub struct Plan {
     pub compared: Vec<ColumnPair>,
     /// Columns only one of the files has, for each file.
     pub alone: [Vec<usize>; 2],
+    /// Columns the person left out, for each file. They are no difference.
+    pub ignored: [Vec<usize>; 2],
     pub notation: Notation,
     pub allowed: Allowed,
 }
@@ -110,6 +112,7 @@ impl Plan {
             by: MatchedBy::ChosenKey,
             compared: Vec::new(),
             alone: [Vec::new(), Vec::new()],
+            ignored: [Vec::new(), Vec::new()],
             notation: Notation::default(),
             allowed: Allowed::default(),
         }

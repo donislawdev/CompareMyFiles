@@ -38,7 +38,7 @@ pub fn compare(pair: &Pair) -> Result<Answer, Failure> {
     let outcome = finish(&comparison, &pair.spec).map_err(|stop| match stop {
         Stop::Settings(refusal) => Failure {
             code: exit::WRONG_ARGUMENTS,
-            text: say::wrong_settings(&names, &refusal),
+            text: say::wrong_settings(&names, &comparison, &refusal),
         },
         Stop::Unbalanced(Unbalanced(sums)) => Failure {
             code: exit::OUR_MISTAKE,

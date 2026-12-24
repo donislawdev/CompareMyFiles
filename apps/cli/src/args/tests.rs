@@ -1,5 +1,5 @@
 use super::*;
-use compare_engine::{Allowed, DateOrder, DecimalSign, Distance, Notation};
+use compare_engine::{Allowed, DateOrder, DecimalSign, Distance, Header, Notation};
 use proptest::prelude::*;
 
 fn ask(args: &[&str]) -> Result<Request, Vec<Mistake>> {
@@ -241,6 +241,8 @@ fn lists_have_options_of_their_own() {
         "b",
         LIST,
         "--separator=tab",
+        "--header-row=second=4",
+        "--ignore-column=Note",
         "--key=Id",
         "--empty=x",
         "--tolerance=1",
@@ -248,7 +250,16 @@ fn lists_have_options_of_their_own() {
         "c",
         "d",
     ];
-    let all = [KEY, SAME_COLUMN, TOLERANCE, EMPTY, SEPARATOR].map(wrong);
+    let all = [
+        KEY,
+        SAME_COLUMN,
+        IGNORE_COLUMN,
+        HEADER_ROW,
+        TOLERANCE,
+        EMPTY,
+        SEPARATOR,
+    ];
+    let all = all.map(wrong);
     assert_eq!(ask(&args), Err(all.into_iter().collect()));
     for (args, mistake) in [
         (["-", "-", LIST], Mistake::OneInput),
@@ -286,9 +297,29 @@ fn rows_are_matched_by_a_key_or_by_their_order() {
     );
 }
 
+#[test]
+fn where_the_names_are_and_which_columns_do_not_count() {
+    let args = [
+        "a",
+        "b",
+        "--header-row",
+        "first=4",
+        "--header-row=second=none",
+    ];
+    let headers = pair(&args).expect("correct").inputs.map(|i| i.header);
+    assert_eq!(headers, [Header::In(4), Header::Absent]);
+    let args = ["a", "b", IGNORE_COLUMN, "Note", "--ignore-column=", EXACT];
+    let spec = pair(&args).expect("correct").spec;
+    assert_eq!(spec.ignored_columns, ["Note", ""]);
+    let twice = ask(&["a", "b", "--header-row=1", "--header-row=second=2"]);
+    assert_eq!(twice, Err(vec![Mistake::Twice { option: HEADER_ROW }]));
+    let meant = ask(&["a", "b", "--header=4"]);
+    assert_eq!(meant, Err(vec![unknown("--header=4", Some(HEADER_ROW))]));
+}
+
 /// A plain second reading of the arguments: every word is either a mark or ends up somewhere.
 fn words(files: &[OsString; 2], spec: &CompareSpec) -> usize {
-    files.len() + spec.rows.key().len() + spec.same_columns.len() * 2
+    files.len() + spec.rows.key().len() + spec.same_columns.len() * 2 + spec.ignored_columns.len()
 }
 
 proptest! {
@@ -300,7 +331,7 @@ proptest! {
             Just("--same-column".to_owned()), Just("--exact".to_owned()),
             Just("--decimal=point".to_owned()), Just("--dates=second=day-first".to_owned()),
             Just(LIST.to_owned()), Just("--items=both".to_owned()), Just("-".to_owned()),
-            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), Just(IN_ORDER.to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
+            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), Just(IN_ORDER.to_owned()), Just(IGNORE_COLUMN.to_owned()), Just("--ignore-column=".to_owned()), "--header-row=[a-z0-9=]{0,9}", Just("--header-row=second=none".to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
         ],
         0..9,
     )) {
@@ -310,12 +341,13 @@ proptest! {
                 let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
                 let options = [
                     "--key", SAME_COLUMN, EXACT, IGNORE_CASE, "--decimal=point", "--dates=second=day-first",
-                    LIST, "--items=both", IGNORE_ZEROS, IN_ORDER,
+                    LIST, "--items=both", IGNORE_ZEROS, IN_ORDER, IGNORE_COLUMN,
                 ];
                 let is_option = |arg: &&String| {
                     options.contains(&arg.as_str())
                         || arg.starts_with("--empty=")
                         || arg.starts_with("--tolerance=")
+                        || arg.starts_with("--header-row=")
                 };
                 let marks = args[..end].iter().filter(is_option).count() + usize::from(end < args.len());
                 prop_assert_eq!(words(&pair.files, &pair.spec) + marks, args.len());
