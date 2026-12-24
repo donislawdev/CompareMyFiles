@@ -98,11 +98,13 @@ fn two_sheets_of_one_workbook_are_compared() {
         "{}",
         said.out
     );
-    for note in [
-        "Both names lead to the same file.",
-        "a.xlsx: read from the sheet 'June'.",
-    ] {
-        assert!(said.out.contains(note), "{}", said.out);
+    // The name of the file alone would not say which of the two sheets is meant.
+    let start = "a.xlsx [May] (2 rows)  a.xlsx [June] (2 rows)\n";
+    assert!(said.out.starts_with(start), "{}", said.out);
+    let note = "a.xlsx [June]: read from the sheet 'June'.";
+    assert!(said.out.contains(note), "{}", said.out);
+    for not_said in ["the same file", "identical"] {
+        assert!(!said.out.contains(not_said), "{}", said.out);
     }
 }
 
@@ -138,6 +140,10 @@ fn an_option_for_another_kind_of_file_is_refused() {
             expected.iter().all(|part| said.contains(part)),
             "{args:?}: {said}"
         );
+        // The same file given twice is one mistake.
+        let lines: Vec<&str> = said.lines().collect();
+        let is_repeated = lines.windows(2).any(|pair| pair[0] == pair[1]);
+        assert!(!is_repeated, "{args:?}: {said}");
     }
     // One of the files can use it, so it is no mistake.
     for more in [
@@ -196,7 +202,8 @@ fn what_is_unusual_in_a_sheet_is_said() {
     let args = [&["a.xlsx", "a.xlsx", "--sheet", "first=Sheet2"][..], &more].concat();
     let said = run_in(&folder, &args);
     assert!(
-        said.out.contains("a.xlsx: read from the sheet 'Sheet2'."),
+        said.out
+            .contains("a.xlsx [Sheet2]: read from the sheet 'Sheet2'."),
         "{}",
         said.out
     );

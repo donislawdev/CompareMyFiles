@@ -2,9 +2,9 @@
 
 use std::fmt::Display;
 
-use compare_engine::{Note, Places, Seen};
+use compare_engine::{Form, Layout, Note, Places, Seen};
 
-use super::{command, count, list};
+use super::{command, count, list, visible};
 
 /// `4`, or `4, 7 and more`.
 pub fn joined<T: Display>(seen: &Seen<T>) -> String {
@@ -17,6 +17,20 @@ pub fn joined<T: Display>(seen: &Seen<T>) -> String {
         Some((last, others)) => format!("{} and {last}", others.join(", ")),
         None => String::new(),
     }
+}
+
+/// The names of the files, and of the sheets when two of one workbook are compared. Without them
+/// nobody could tell what is said about which of the two.
+pub fn told_apart(names: &[String; 2], layouts: [&Layout; 2]) -> [String; 2] {
+    let [Form::Sheet { name: first }, Form::Sheet { name: second }] =
+        layouts.map(|layout| &layout.form)
+    else {
+        return names.clone();
+    };
+    if names[0] != names[1] || first == second {
+        return names.clone();
+    }
+    [first, second].map(|sheet| format!("{} [{}]", names[0], visible(sheet)))
 }
 
 /// Nothing for a note that a text can have too.

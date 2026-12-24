@@ -28,7 +28,6 @@ pub fn compare(pair: &Pair) -> Result<Answer, Failure> {
         }
     });
     let loaded = load::both(files, &names, &pair.inputs)?;
-    let identical = loaded.identical;
     let [first, second] = loaded.files;
     let useless = fit::useless(&pair.inputs, [&first.layout, &second.layout]);
     if !useless.is_empty() {
@@ -37,6 +36,10 @@ pub fn compare(pair: &Pair) -> Result<Answer, Failure> {
             text: say::useless(&names, &useless),
         });
     }
+    let tables = say::told_apart(&names, [&first.layout, &second.layout]);
+    // Who compares two sheets of one workbook knows that it is one file.
+    let identical = loaded.identical && tables == names;
+    let names = tables;
     let comparison = Comparison {
         first,
         second,

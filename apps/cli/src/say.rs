@@ -19,6 +19,7 @@ pub use lists::items;
 pub use notes::notes;
 pub use problems::{not_written, unbalanced, wrong_settings};
 pub use result::result;
+pub use sheet::told_apart;
 pub use unread::{changed, not_opened, not_read};
 
 use compare_engine::{ColumnPair, KeyGuess, Table};
@@ -229,7 +230,10 @@ pub fn useless(names: &[String; 2], options: &[(&str, usize)]) -> String {
             )
         }
     };
-    options.iter().map(one).collect::<Vec<_>>().join("\n")
+    let mut all: Vec<String> = options.iter().map(one).collect();
+    // The same file can be given twice.
+    all.dedup();
+    all.join("\n")
 }
 
 pub fn mistake(mistake: &Mistake) -> String {
