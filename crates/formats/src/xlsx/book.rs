@@ -1,6 +1,6 @@
 //! What a workbook has inside: its sheets, and the parts with texts and formats that they share.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use compare_core::{Kind, ReadProblem};
 use quick_xml::events::Event;
@@ -28,7 +28,8 @@ pub struct Sheet {
 }
 
 /// Where a part leads to, by the names it uses for the other parts.
-struct Relations(HashMap<String, Relation>);
+/// They are in order, so a file with two parts of one kind is read the same way every time.
+struct Relations(BTreeMap<String, Relation>);
 
 struct Relation {
     /// The last word of the type, which is the same in both variants of the format.
@@ -134,14 +135,14 @@ impl Relations {
         let slash = if folder.is_empty() { "" } else { "/" };
         let place = format!("{folder}{slash}_rels/{name}.rels");
         if !package.has(&place) {
-            return Ok(Self(HashMap::new()));
+            return Ok(Self(BTreeMap::new()));
         }
         Self::read(&mut Xml::new(package.small_part(&place)?), folder)
             .map_err(|fault| fault.in_part(&place))
     }
 
     fn read(xml: &mut Xml, folder: &str) -> Result<Self, Fault> {
-        let mut all = HashMap::new();
+        let mut all = BTreeMap::new();
         loop {
             let event = xml.next()?;
             let element = match &event {
@@ -164,7 +165,7 @@ impl Relations {
         }
     }
 
-    /// The part of this kind. There is only one of those that are looked for.
+    /// The part of this kind. A workbook in order has only one of those that are looked for.
     fn first(&self, kind: &str) -> Option<String> {
         let mut found = self.0.values().filter(|relation| relation.kind == kind);
         found.next().map(|relation| relation.target.clone())
