@@ -15,9 +15,9 @@ use date::WrittenDate;
 pub use number::Number;
 use number::WrittenNumber;
 
-use crate::Side;
 use crate::letters::visible;
 use crate::sample::hash;
+use crate::{Cell, CellKind, Side};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
@@ -49,15 +49,32 @@ pub enum Exact {
 }
 
 impl Value {
-    pub fn read(text: &str) -> Option<Self> {
+    #[inline]
+    pub fn read(cell: Cell) -> Option<Self> {
+        Self::read_text(cell.text, cell.kind)
+    }
+
+    /// Apart, because a whole cell goes through memory, and a text with its kind does not.
+    fn read_text(text: &str, kind: CellKind) -> Option<Self> {
+        if matches!(
+            kind,
+            CellKind::Logical | CellKind::Error | CellKind::Formula
+        ) {
+            return None;
+        }
         let text = visible(text);
         // Most texts end here, because they are words.
         let letters = text.bytes().filter(u8::is_ascii_alphabetic);
         if !has_digit(text) || letters.take(LETTERS + 1).count() > LETTERS {
             return None;
         }
-        let date = || WrittenDate::read(text).map(Self::Date);
-        WrittenNumber::read(text).map(Self::Number).or_else(date)
+        // The number is read in this one place, because then the compiler puts the whole reading of
+        // it here. With two of them a large table took 7 percent more time.
+        match WrittenNumber::read(text) {
+            Some(number) if kind == CellKind::Number => number.of_sheet().map(Self::Number),
+            Some(number) => Some(Self::Number(number)),
+            None => WrittenDate::read(text).map(Self::Date),
+        }
     }
 
     pub const fn kind(&self) -> ValueKind {
@@ -178,8 +195,8 @@ pub fn has_digit(text: &str) -> bool {
 
 /// A hash of what stays of a number or a date however it is written: the digits of a number
 /// without the zeros around them, and the numbers of a date in any order.
-pub fn outline(text: &str) -> Option<u64> {
-    match Value::read(text)? {
+pub fn outline(cell: Cell) -> Option<u64> {
+    match Value::read(cell)? {
         Value::Number(number) => {
             let mut readings = NOTATIONS
                 .into_iter()
@@ -187,7 +204,7 @@ pub fn outline(text: &str) -> Option<u64> {
             readings.next().map(|number| hash(&number.signed_digits()))
         }
         Value::Date(_) => {
-            let numbers = text.split(|sign: char| !sign.is_ascii_digit());
+            let numbers = cell.text.split(|sign: char| !sign.is_ascii_digit());
             let numbers = numbers.map(|digits| digits.trim_start_matches('0'));
             let hashes = numbers.filter(|digits| !digits.is_empty()).map(hash);
             Some(hashes.fold(0, u64::wrapping_add))
@@ -197,8 +214,8 @@ pub fn outline(text: &str) -> Option<u64> {
 
 /// Hashes of a number or a date read in both notations. When only one of them fits, it stands
 /// for both.
-pub fn hashes(text: &str) -> Option<[u64; 2]> {
-    let value = Value::read(text)?;
+pub fn hashes(cell: Cell) -> Option<[u64; 2]> {
+    let value = Value::read(cell)?;
     let hashes = NOTATIONS.map(|notation| match &value {
         Value::Number(number) => number.without_noise(notation).map(|number| hash(&number)),
         Value::Date(date) => date.moments[notation].map(|moment| hash(&moment)),
@@ -207,8 +224,8 @@ pub fn hashes(text: &str) -> Option<[u64; 2]> {
     Some([one, hashes[1].unwrap_or(one)])
 }
 
-/// The ways in which two texts are one value.
-pub fn ways(one: &str, other: &str) -> Ways {
+/// The ways in which two cells are one value.
+pub fn ways(one: Cell, other: Cell) -> Ways {
     match (Value::read(one), Value::read(other)) {
         (Some(one), Some(other)) => one.ways(&other),
         _ => Ways::NONE,
@@ -221,6 +238,7 @@ pub struct Ways(u8);
 
 impl Ways {
     pub const NONE: Self = Self(0);
+    pub const ALL: Self = Self(0b1111);
     /// Both files are written the same way. Texts that are one value in exactly these ways, such
     /// as `3/4/2026` and `03/04/2026`, are a sign that they are. `1,234` and `1234` are not,
     /// because it matters which way it is.

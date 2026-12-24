@@ -122,7 +122,8 @@ impl KeyValues {
                 } else if left.meetings.ways().is_empty() && !notation.is_mixed() {
                     self.next_column(None);
                 } else {
-                    let judge = Judge::new(left.meetings.alike);
+                    let is_sign = left.meetings.alike;
+                    let judge = Judge::new(if is_sign { Ways::ALIKE } else { Ways::ALL });
                     self.stage = Stage::Judging(judge, left.meetings);
                 }
             }
@@ -184,15 +185,15 @@ impl KeyValues {
 impl Leftovers {
     /// Finds the rows of the first file that this row of the second one meets.
     fn search(&mut self, column: PairedColumn, other: u32) {
-        let text = column.cell(Side::Second, other as usize);
-        let text_of = |row: u32| column.cell(Side::First, row as usize);
-        let value = Value::read(text);
+        let cell = column.cell(Side::Second, other as usize);
+        let cell_of = |row: u32| column.cell(Side::First, row as usize);
+        let value = Value::read(cell);
         for (exact, seconds) in value.iter().flat_map(Value::readings) {
             let is_clear = seconds.len() > 1;
             let found = self.index.find(column.tables[0], column.pair.first, exact);
             for (first, row) in NOTATIONS.into_iter().zip(found) {
-                if let Some(row) = row.filter(|&row| text_of(row) != text) {
-                    self.meetings.alike |= !is_clear && ways(text_of(row), text) == Ways::ALIKE;
+                if let Some(row) = row.filter(|&row| cell_of(row).text != cell.text) {
+                    self.meetings.alike |= !is_clear && ways(cell_of(row), cell) == Ways::ALIKE;
                     self.meetings.add(first, seconds, [row, other]);
                 }
             }

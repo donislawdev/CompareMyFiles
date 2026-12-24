@@ -1,10 +1,10 @@
 //! The second look at a file: from bytes to letters, and from letters to a table.
 
-use compare_core::{Lines, Note, ReadProblem, Table};
+use compare_core::{Lines, Note, ReadProblem};
 use encoding_rs::{Decoder, DecoderResult};
 
-use crate::Layout;
 use crate::csv::CsvReader;
+use crate::{File, Form, Layout, TextPlan};
 
 /// Letters are decoded in portions that stay in the fast memory of the processor.
 const PORTION: usize = 64 << 10;
@@ -13,18 +13,18 @@ pub struct Reader {
     decoder: Decoder,
     portion: String,
     csv: CsvReader,
-    layout: Layout,
+    plan: TextPlan,
     unreadable: Lines,
 }
 
 impl Reader {
     #[must_use]
-    pub fn new(layout: Layout) -> Self {
+    pub fn new(plan: TextPlan) -> Self {
         Self {
-            decoder: layout.encoding.0.new_decoder_with_bom_removal(),
+            decoder: plan.form.encoding.0.new_decoder_with_bom_removal(),
             portion: String::with_capacity(PORTION),
-            csv: CsvReader::new(layout.separator, layout.skipped),
-            layout,
+            csv: CsvReader::new(plan.form.separator, plan.skipped),
+            plan,
             unreadable: Lines::default(),
         }
     }
@@ -39,12 +39,20 @@ impl Reader {
 
     /// # Errors
     /// The reason why there is no table.
-    pub fn finish(mut self) -> Result<(Table, Vec<Note>), ReadProblem> {
+    pub fn finish(mut self) -> Result<File, ReadProblem> {
         self.decode(&[], true)?;
-        let (table, notes) = self.csv.finish(&self.layout)?;
+        let (table, notes) = self.csv.finish(self.plan.rules)?;
         let unreadable =
             (!self.unreadable.is_empty()).then_some(Note::UnreadableCharacters(self.unreadable));
-        Ok((table, unreadable.into_iter().chain(notes).collect()))
+        let layout = Layout {
+            header: self.plan.rules.header,
+            form: Form::Text(self.plan.form),
+        };
+        Ok(File {
+            table,
+            notes: unreadable.into_iter().chain(notes).collect(),
+            layout,
+        })
     }
 
     fn decode(&mut self, piece: &[u8], last: bool) -> Result<(), ReadProblem> {

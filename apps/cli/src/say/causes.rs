@@ -3,7 +3,7 @@
 use compare_engine::{Cause, Detail, Outcome, Reason, RowState, Table};
 
 use super::why::{self, Ignoring};
-use super::{command, count, example, names_of, rows, visible};
+use super::{command, count, example, line_word, names_of, rows, visible};
 
 /// Causes shown in each of the two lists.
 const SHOWN: usize = 10;
@@ -82,8 +82,8 @@ impl About<'_> {
         let first = cause.example as usize;
         let second = self.outcome.matches.partner(first).unwrap_or_default();
         [
-            self.tables[0].cell(cause.pair.first, first),
-            self.tables[1].cell(cause.pair.second, second),
+            self.tables[0].text(cause.pair.first, first),
+            self.tables[1].text(cause.pair.second, second),
         ]
     }
 
@@ -109,8 +109,9 @@ impl About<'_> {
         };
         let (table, row) = (self.tables[side.index()], row as usize);
         format!(
-            "This was compared as text, because the column also has '{}' in line {} of '{}'",
-            example::shorten(table.cell(cause.pair.of(side), row), 0, false),
+            "This was compared as text, because the column also has '{}' in {} {} of '{}'",
+            example::shorten(table.text(cause.pair.of(side), row), 0, false),
+            line_word(table),
             table.line(row),
             self.names[side.index()]
         )

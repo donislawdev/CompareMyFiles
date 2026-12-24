@@ -10,10 +10,17 @@ use crate::value::ValueKind;
 /// What a file turned out to be, judged by its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A ZIP archive, which is what XLSX and ODS files are too.
+    /// A ZIP archive that is no file of an office program.
     Packed,
     /// The older Excel format, also used by other old Office files.
     OldExcel,
+    /// A workbook that Excel saved in its own signs instead of XML: XLSB.
+    BinaryWorkbook,
+    /// A spreadsheet of LibreOffice and others: ODS.
+    OpenSpreadsheet,
+    /// A text with pages, from Word or another program.
+    Document,
+    Slides,
     Pdf,
     /// A web page or another file with tags. Many systems save one under the name of a table.
     Markup,
@@ -21,32 +28,57 @@ pub enum Kind {
     NotText,
 }
 
-/// Where in a file something was seen: how many times, and the first few lines.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Lines {
+/// Where in a file something was seen: how many times, and the first few places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen<T> {
     pub count: u64,
-    pub first: Vec<u32>,
-    /// There are more lines than those in `first`.
+    pub first: Vec<T>,
+    /// There are more places than those in `first`.
     pub more: bool,
 }
 
-impl Lines {
+/// In which lines of a text or rows of a sheet.
+pub type Lines = Seen<u32>;
+
+/// In which cells of a sheet, such as `B7`, or in which columns or areas of it.
+pub type Places = Seen<String>;
+
+impl<T> Default for Seen<T> {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            first: Vec::new(),
+            more: false,
+        }
+    }
+}
+
+impl<T: PartialEq> Seen<T> {
     const NAMED: usize = 5;
 
-    pub fn add(&mut self, line: u32) {
+    pub fn add(&mut self, place: T) {
+        self.add_with(|| place);
+    }
+
+    /// The same for a place whose name takes time to make.
+    pub fn add_with(&mut self, place: impl FnOnce() -> T) {
         self.count += 1;
-        if self.first.last() == Some(&line) {
+        if self.more {
+            return;
+        }
+        let place = place();
+        if self.first.last() == Some(&place) {
             return;
         }
         if self.first.len() < Self::NAMED {
-            self.first.push(line);
+            self.first.push(place);
         } else {
             self.more = true;
         }
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.count == 0
     }
 }
@@ -68,20 +100,50 @@ pub enum Note {
     /// mark inside the value was not written twice, and now it is missing from the value.
     TextAfterQuote(Lines),
     /// Columns with neither a name nor a value.
-    EmptyColumns { count: usize },
+    EmptyColumns {
+        count: usize,
+    },
     /// Columns with values and no name, now called by their letter. `first` is that name.
-    NamelessColumns { count: usize, first: String },
+    NamelessColumns {
+        count: usize,
+        first: String,
+    },
     /// Names used by more than one column. The later ones got a number. `first` is one of them.
-    RepeatedNames { count: usize, first: String },
+    RepeatedNames {
+        count: usize,
+        first: String,
+    },
     /// The first row looks like a title, and the names of the columns may be in this line.
-    TitleAbove { line: u32 },
+    TitleAbove {
+        line: u32,
+    },
     /// The first row was taken for the names of the columns and has this value in it, so it may be
     /// data.
-    DataInHeader { value: String },
+    DataInHeader {
+        value: String,
+    },
+    /// Rows of a sheet that nobody sees in it. They are compared like all the others.
+    HiddenRows(Lines),
+    HiddenColumns(Places),
+    /// Areas of a sheet that look like one cell. Only the first cell of each has the value.
+    MergedCells(Places),
+    /// Formulas saved without their result. The formula itself stands in the place of the value.
+    NoResult(Places),
+    /// Cells that say nothing readable, or lead to a text that the file does not have. Each is
+    /// shown as U+FFFD.
+    UnreadableCells(Places),
+    /// Numbers with a format that the file does not have. One of them can be a date.
+    UnknownFormats(Places),
+    /// Cells that stand in the file more than once. The last one counts, as in Excel.
+    RepeatedCells(Places),
+    /// The compared sheet is hidden.
+    HiddenSheet,
+    /// Other sheets with values. They were not compared.
+    OtherSheets(Vec<String>),
 }
 
 /// Why a file cannot be read. A line is counted from 1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadProblem {
     /// No bytes, or nothing in them but empty rows.
     Empty,
@@ -103,6 +165,31 @@ pub enum ReadProblem {
     /// More than a table in memory can hold. The limits are in `cells.rs`.
     TooLarge,
     Unsupported(Kind),
+    /// The end of a packed file is missing.
+    CutOff,
+    /// The file or this part of it does not hold what it should.
+    Damaged {
+        part: Option<String>,
+    },
+    /// The file says that it has this part, and there is none.
+    MissingPart {
+        part: String,
+    },
+    /// Nobody can open it without its password.
+    Locked,
+    /// More than one sheet has values, so only a person can tell which one is meant.
+    UnclearSheet {
+        sheets: Vec<String>,
+    },
+    /// Somebody said the name of a sheet, and the workbook has no such one.
+    NoSuchSheet {
+        name: String,
+        sheets: Vec<String>,
+    },
+    /// The file was said to be a list, and its sheet has values in so many columns.
+    NotAList {
+        columns: usize,
+    },
 }
 
 /// Values that can be read in two ways, when that changes the result.

@@ -39,7 +39,7 @@ impl Longest {
             let rows = column.rows(side);
             let longest = &mut self.found[side.index()];
             for row in from..self.row.min(rows) {
-                longest.add(column.cell(side, row));
+                longest.add(column.text(side, row));
             }
             is_done &= self.row >= rows;
         }

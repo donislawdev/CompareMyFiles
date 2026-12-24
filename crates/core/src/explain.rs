@@ -3,6 +3,7 @@
 use alloc::boxed::Box;
 
 use crate::allowed::{Allowed, Distance};
+use crate::cell::stored_as_text;
 use crate::damage::Damage;
 use crate::differences::{Detail, Found, RowState};
 use crate::empty_word::{is_blank, is_empty_word};
@@ -12,12 +13,12 @@ use crate::letters::visible;
 use crate::longest::{Length, length};
 use crate::reason::{Reason, ReasonSet, Reasons};
 use crate::value::{Value, ValueKind, Ways};
-use crate::{Notation, Side};
+use crate::{Cell, Notation, Side, logical};
 
 /// A pair of values that only the whole column can explain.
 #[derive(Clone, Copy)]
 pub enum Doubt {
-    /// One value in the ways of `same`, and close enough in those of `close`. When both texts
+    /// One value in the ways of `same`, and close enough in those of `close`. When both cells
     /// are plain, there is nothing but the notation that can tell them apart.
     Value {
         same: Ways,
@@ -98,9 +99,16 @@ impl Explainer {
         }
     }
 
-    /// Looks for a reason that needs nothing but the two texts.
-    pub fn texts(&mut self, first: &str, second: &str) -> Option<Found> {
-        let texts = [first, second];
+    /// The same text in two sheets, once as a value and once as a text.
+    pub fn one_text(&self, cells: [Cell; 2]) -> Option<Found> {
+        let side = stored_as_text(cells).filter(|_| !self.exact)?;
+        Some(self.found(Reasons::in_one(Reason::StoredAsText, side)))
+    }
+
+    /// Looks for a reason that needs nothing but the two cells.
+    pub fn texts(&mut self, cells: [Cell; 2]) -> Option<Found> {
+        let texts = cells.map(|cell| cell.text);
+        let [first, second] = texts;
         let blank = texts.map(|text| self.is_empty(text));
         for side in Side::BOTH {
             let other = side.other();
@@ -110,6 +118,9 @@ impl Explainer {
                 let missing = Reasons::in_one(Reason::Missing, side);
                 return Some(self.found(if is_word { word } else { missing }));
             }
+        }
+        if logical::is_same(cells) {
+            return Some(self.found(one_value(cells, Reason::Logical)));
         }
         if let Some(reasons) = fold::explain(first, second, ReasonSet::ALL) {
             return Some(self.found(reasons));
@@ -135,10 +146,10 @@ impl Explainer {
     }
 
     /// Decides about a doubt, or not, when it depends on how the column is read.
-    /// `texts` gets the two values, which takes time in a large table and is not always needed.
+    /// `cells` gets the two values, which takes time in a large table and is not always needed.
     pub fn decide<'a>(
         &self,
-        texts: impl Fn() -> [&'a str; 2],
+        cells: impl Fn() -> [Cell<'a>; 2],
         doubt: Doubt,
         facts: &Facts,
     ) -> Option<Found> {
@@ -164,13 +175,17 @@ impl Explainer {
             ) => {
                 let agreed = |ways: Ways| ways.and(judgement.ways);
                 if agreed(close) == judgement.ways {
-                    let writing = if is_plain { None } else { writing(texts()) };
                     let is_same = agreed(same) == judgement.ways;
-                    let value = || Reasons::in_both(one_value(judgement.kind, is_same));
-                    return Some(self.found(writing.unwrap_or_else(value)));
+                    let reason = reason_of(judgement.kind, is_same);
+                    let reasons = if is_plain {
+                        Reasons::in_both(reason)
+                    } else {
+                        one_value(cells(), reason)
+                    };
+                    return Some(self.found(reasons));
                 }
                 if agreed(close).is_empty() {
-                    two_values(texts(), judgement)
+                    two_values(cells(), judgement)
                 } else if self.exact {
                     other
                 } else {
@@ -178,16 +193,17 @@ impl Explainer {
                 }
             }
             (Doubt::Value { same, .. }, None) => {
-                let texts = texts();
+                let cells = cells();
+                let texts = cells.map(|cell| cell.text);
                 if let Some(reasons) = fold::explain(texts[0], texts[1], ReasonSet::ALL) {
                     reasons
                 } else if same.is_empty() {
                     other
                 } else {
-                    one_value_in_text(texts)
+                    one_value_in_text(cells)
                 }
             }
-            (Doubt::Shortened, Some(judgement)) => two_values(texts(), judgement),
+            (Doubt::Shortened, Some(judgement)) => two_values(cells(), judgement),
             (Doubt::Shortened, None) => other,
         };
         Some(self.found(reasons))
@@ -195,12 +211,13 @@ impl Explainer {
 }
 
 impl Doubt {
-    pub fn value(texts: [&str; 2], same: Ways, close: Ways) -> Self {
-        let is_plain = |text: &str| text.is_ascii() && visible(text).len() == text.len();
+    pub fn value(cells: [Cell; 2], same: Ways, close: Ways) -> Self {
+        let is_plain =
+            |cell: Cell| cell.text.is_ascii() && visible(cell.text).len() == cell.text.len();
         Self::Value {
             same,
             close,
-            is_plain: texts.into_iter().all(is_plain),
+            is_plain: cells.into_iter().all(is_plain) && stored_as_text(cells).is_none(),
         }
     }
 
@@ -300,9 +317,23 @@ fn writing(texts: [&str; 2]) -> Option<Reasons> {
     fold::explain(texts[0], texts[1], ReasonSet::WRITING)
 }
 
-/// Why two plain texts are one value in a column of numbers or dates. `is_same` says that they are
-/// not only close enough.
-const fn one_value(kind: ValueKind, is_same: bool) -> Reason {
+/// Why two cells are one value: what shows in their texts, what the sheets say about them, or
+/// `reason` when there is nothing else.
+fn one_value(cells: [Cell; 2], reason: Reason) -> Reasons {
+    let reason_alone = Reasons::in_both(reason);
+    let stored = stored_as_text(cells).map(|side| Reasons::in_one(Reason::StoredAsText, side));
+    match (writing(cells.map(|cell| cell.text)), stored) {
+        (Some(writing), Some(stored)) => writing.or(stored),
+        (Some(reasons), None) => reasons,
+        (None, Some(stored)) if reason == Reason::Tolerance => reason_alone.or(stored),
+        (None, Some(stored)) => stored,
+        (None, None) => reason_alone,
+    }
+}
+
+/// The name for one value in a column of numbers or dates. `is_same` says that the two are not only
+/// close enough.
+const fn reason_of(kind: ValueKind, is_same: bool) -> Reason {
     match kind {
         _ if !is_same => Reason::Tolerance,
         ValueKind::Number => Reason::Number,
@@ -310,12 +341,13 @@ const fn one_value(kind: ValueKind, is_same: bool) -> Reason {
     }
 }
 
-/// Two texts that are different values in a column of numbers or dates.
-fn two_values(texts: [&str; 2], judgement: &Judgement) -> Reasons {
+/// Two cells that are different values in a column of numbers or dates.
+fn two_values(cells: [Cell; 2], judgement: &Judgement) -> Reasons {
+    let texts = cells.map(|cell| cell.text);
     if texts[0] == texts[1] || writing(texts).is_some() {
         return Reasons::in_both(Reason::SameText);
     }
-    let values = texts.map(Value::read);
+    let values = cells.map(Value::read);
     let [Some(one), Some(other)] = values else {
         return Reasons::in_both(Reason::Other);
     };
@@ -337,8 +369,8 @@ fn two_values(texts: [&str; 2], judgement: &Judgement) -> Reasons {
 }
 
 /// The same number or date in a column that is compared as text.
-fn one_value_in_text(texts: [&str; 2]) -> Reasons {
-    let currencies = texts.map(|text| Value::read(text).and_then(|value| value.currency()));
+fn one_value_in_text(cells: [Cell; 2]) -> Reasons {
+    let currencies = cells.map(|cell| Value::read(cell).and_then(|value| value.currency()));
     let reason = match currencies {
         [Some(one), Some(other)] if one != other => Reason::Currency,
         _ => Reason::AsText,

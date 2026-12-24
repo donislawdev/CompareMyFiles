@@ -7,6 +7,7 @@
 extern crate alloc;
 
 mod allowed;
+mod cell;
 mod cells;
 mod columns;
 mod comparer;
@@ -26,6 +27,7 @@ mod key_values;
 mod ledger;
 mod letters;
 mod likeness;
+mod logical;
 mod longest;
 mod matches;
 mod matching;
@@ -47,6 +49,7 @@ mod value;
 mod value_index;
 
 pub use allowed::{Allowed, Distance};
+pub use cell::{Cell, CellKind};
 pub use cells::{Cells, CellsBuilder, Column};
 pub use columns::is_same_name;
 pub use comparer::Comparer;
@@ -66,12 +69,12 @@ pub use notation::{DateOrder, DecimalSign, Notation};
 pub use pair::{ColumnPair, KeyGuess, Side};
 pub use plan::{MatchedBy, Plan, Sides};
 pub use planner::Planner;
-pub use problem::{Kind, Lines, Note, PlanProblem, ReadProblem, Unclear};
+pub use problem::{Kind, Lines, Note, Places, PlanProblem, ReadProblem, Seen, Unclear};
 pub use reason::{Reason, Reasons};
 pub use renamed::{Renamed, RenamedSearch};
 pub use settle::Resettler;
 pub use spec::{CompareSpec, RowsBy};
-pub use table::Table;
+pub use table::{Table, letters};
 pub use value::ValueKind;
 
 /// Long work is done in steps, so that the one who asked can show progress or stop.

@@ -1,7 +1,7 @@
 //! Comparing the values of the paired rows, column after column, because the values of a column
 //! lie next to each other.
 //!
-//! The columns of the key come last, and only when keys with different texts were matched.
+//! The columns of the key come last, and only when keys that are not quite the same were matched.
 //!
 //! Most values are the same text, and that is all they cost. A pair that differs is explained at
 //! once when the two texts are enough. The rest are doubts: they wait until the whole column
@@ -15,12 +15,11 @@ use crate::differences::{Causes, Found};
 use crate::explain::{Doubt, Explainer, Facts, cut_at};
 use crate::groups::number;
 use crate::habit::Question;
-use crate::judge::{Judge, PairKind};
+use crate::judge::{Judge, Judgement, PairKind};
 use crate::likeness::ColumnWays;
 use crate::longest::Longest;
 use crate::reason::{Reason, Reasons};
 use crate::table::PairedColumn;
-use crate::value::{Value, Ways};
 use crate::{ColumnPair, Differences, Matches, Plan, RowState, Side, Sides, Step};
 
 pub struct Comparer {
@@ -41,7 +40,7 @@ enum Stage {
     Measuring(Facts, Longest),
     Settling(Facts),
     /// The files are written in different ways, so the same text can have two values.
-    SameTexts(Facts, [usize; 2]),
+    SameTexts(Facts, Judgement),
 }
 
 impl Comparer {
@@ -63,7 +62,10 @@ impl Comparer {
     /// Compares about this many cells.
     pub fn step(&mut self, sides: Sides, matches: &Matches, cells: usize) -> Step {
         let Plan { key, compared, .. } = sides.plan;
-        let key = if matches.key.is_plain() {
+        let tables = [sides.first, sides.second];
+        // Two sheets can have the same key, once as a number and once as a text.
+        let is_in_sheets = tables.iter().all(|table| table.is_sheet());
+        let key = if matches.key.is_plain() && !is_in_sheets {
             &[]
         } else {
             &key[..]
@@ -72,7 +74,6 @@ impl Comparer {
         let Some(&pair) = compared.iter().chain(key).nth(self.ways.len()) else {
             return Step::Done;
         };
-        let tables = [sides.first, sides.second];
         let column = PairedColumn { tables, pair };
         let next = match mem::replace(&mut self.stage, first_stage(sides)) {
             Stage::Texts(mut judge) => {
@@ -114,11 +115,11 @@ impl Comparer {
                     self.after_settling(pair, facts)
                 }
             }
-            Stage::SameTexts(facts, way) => {
+            Stage::SameTexts(facts, judgement) => {
                 let until = self.rows.len().min(self.row.saturating_add(cells));
-                self.compare_same_texts(column, matches, way, until);
+                self.compare_same_texts(column, matches, &judgement, until);
                 if self.goes_on(until, self.rows.len()) {
-                    Some(Stage::SameTexts(facts, way))
+                    Some(Stage::SameTexts(facts, judgement))
                 } else {
                     self.end_column(pair, &facts);
                     None
@@ -173,10 +174,8 @@ impl Comparer {
     }
 
     fn after_settling(&mut self, pair: ColumnPair, facts: Facts) -> Option<Stage> {
-        let ways = facts.judgement.map_or(Ways::NONE, |found| found.ways);
-        let mut all = ways.all();
-        match (all.next(), all.next()) {
-            (Some(way), None) if way[0] != way[1] => Some(Stage::SameTexts(facts, way)),
+        match facts.judgement {
+            Some(judgement) if judgement.splits_texts() => Some(Stage::SameTexts(facts, judgement)),
             _ => {
                 self.end_column(pair, &facts);
                 None
@@ -206,24 +205,35 @@ impl Comparer {
         judge: &mut Judge,
         until: usize,
     ) {
+        let is_in_sheets = column.is_in_sheets();
         for row in self.row..until {
             let Some(partner) = matches.partner(row) else {
                 continue;
             };
-            let first = column.cell(Side::First, row);
-            let second = column.cell(Side::Second, partner);
+            let first = column.text(Side::First, row);
+            let second = column.text(Side::Second, partner);
+            if first == second && !is_in_sheets {
+                continue;
+            }
+            let cells = [
+                column.with_kind(Side::First, row, first),
+                column.with_kind(Side::Second, partner, second),
+            ];
             if first == second {
+                if let Some(found) = self.explainer.one_text(cells) {
+                    self.add(row, found);
+                }
                 continue;
             }
             if self.explainer.is_empty_in_both(first, second) {
                 self.add(row, self.explainer.found_empty(first, second));
                 continue;
             }
-            let found = match judge.add_pair([row, partner], first, second) {
-                PairKind::Values { same, close } => Err(Doubt::value([first, second], same, close)),
+            let found = match judge.add_pair([row, partner], cells[0], cells[1]) {
+                PairKind::Values { same, close } => Err(Doubt::value(cells, same, close)),
                 PairKind::Shortened => Err(Doubt::Shortened),
                 PairKind::Different => Ok(self.explainer.unexplained()),
-                PairKind::Texts => match self.explainer.texts(first, second) {
+                PairKind::Texts => match self.explainer.texts(cells) {
                     Some(found) => Ok(found),
                     None => {
                         let cut = Doubt::cut(first, second);
@@ -245,8 +255,8 @@ impl Comparer {
                 continue;
             };
             let rows = [row as usize, partner];
-            let texts = || Side::BOTH.map(|side| column.cell(side, rows[side.index()]));
-            match self.explainer.decide(texts, doubt, facts) {
+            let cells = || Side::BOTH.map(|side| column.cell(side, rows[side.index()]));
+            match self.explainer.decide(cells, doubt, facts) {
                 Some(found) => self.add(row as usize, found),
                 None => self.ask(column, [row, number(partner)], facts),
             }
@@ -273,16 +283,14 @@ impl Comparer {
         &mut self,
         column: PairedColumn,
         matches: &Matches,
-        way: [usize; 2],
+        judgement: &Judgement,
         until: usize,
     ) {
         for row in self.row..until {
-            let text = column.cell(Side::First, row);
+            let cell = column.cell(Side::First, row);
             let is_other_value = |partner: usize| {
-                column.cell(Side::Second, partner) == text
-                    && Value::read(text).is_some_and(|value| {
-                        value.is_unclear() && !value.ways(&value).has(way[0], way[1])
-                    })
+                let other = column.cell(Side::Second, partner);
+                cell.text == other.text && judgement.is_split(cell, other)
             };
             if matches.partner(row).is_some_and(is_other_value) {
                 let same_text = Reasons::in_both(Reason::SameText);

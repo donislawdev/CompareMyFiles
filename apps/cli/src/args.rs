@@ -65,6 +65,7 @@ pub const IN_ORDER: &str = "--in-order";
 pub const SAME_COLUMN: &str = "--same-column";
 pub const IGNORE_COLUMN: &str = "--ignore-column";
 pub const HEADER_ROW: &str = "--header-row";
+pub const SHEET: &str = "--sheet";
 pub const SEPARATOR: &str = "--separator";
 pub const ENCODING: &str = "--encoding";
 pub const DECIMAL: &str = "--decimal";
@@ -81,12 +82,13 @@ const LICENSE: &str = "--license";
 /// In place of a file: what another program writes, or what somebody pastes.
 pub const STANDARD_INPUT: &str = "-";
 /// Every option by its long name. The help has to describe each of them.
-pub const OPTIONS: [&str; 19] = [
+pub const OPTIONS: [&str; 20] = [
     KEY,
     IN_ORDER,
     SAME_COLUMN,
     IGNORE_COLUMN,
     HEADER_ROW,
+    SHEET,
     LIST,
     ITEMS,
     IGNORE_CASE,
@@ -102,10 +104,11 @@ pub const OPTIONS: [&str; 19] = [
     VERSION,
     LICENSE,
 ];
-const WITH_VALUE: [&str; 10] = [
+const WITH_VALUE: [&str; 11] = [
     KEY,
     IGNORE_COLUMN,
     HEADER_ROW,
+    SHEET,
     ITEMS,
     TOLERANCE,
     EMPTY,
@@ -138,7 +141,7 @@ pub fn read(args: Vec<OsString>) -> Result<Request, Vec<Mistake>> {
     let seen = Seen::from(args);
     let nothing_else = seen.files.is_empty()
         && seen.spec == CompareSpec::default()
-        && seen.inputs == [InputSpec::default(); 2]
+        && seen.inputs == <[InputSpec; 2]>::default()
         && seen.items.is_none();
     let mut mistakes = seen.mistakes;
     mistakes.extend(input::not_with_exact(&seen.spec));

@@ -10,32 +10,36 @@ mod near;
 mod notes;
 mod problems;
 mod result;
+mod sheet;
 mod unclear;
+mod unread;
 mod why;
 
 pub use lists::items;
 pub use notes::notes;
-pub use problems::{changed, not_opened, not_read, not_written, unbalanced, wrong_settings};
+pub use problems::{not_written, unbalanced, wrong_settings};
 pub use result::result;
+pub use sheet::told_apart;
+pub use unread::{changed, not_opened, not_read};
 
 use compare_engine::{ColumnPair, KeyGuess, Table};
 
 use crate::args::{
     DATES, DECIMAL, EMPTY, EXACT, HEADER_ROW, IN_ORDER, ITEMS, KEY, LIST, Mistake, SAME_COLUMN,
-    SEPARATOR, SIGNS, TOLERANCE,
+    SEPARATOR, SHEET, SIGNS, TOLERANCE,
 };
 
 pub const HELP: &str = "\
-Compare two CSV files or two lists, see what differs and why.
+Compare two Excel or CSV files or two lists, see what differs and why.
 
-This is an early development version. It reads CSV and other text files with a separator
-between the values. The same number or date written in another way, such as 1,234.50 and
-1234.5, is counted apart and is not a difference.
+This is an early development version. It reads Excel workbooks (XLSX and XLSM), CSV and other
+text files with a separator between the values, also one of each kind. The same number or date
+written in another way, such as 1,234.50 and 1234.5, is counted apart and is not a difference.
 
 Usage: compare-my-files FIRST SECOND [OPTIONS]
 
 A hyphen in place of a file means standard input: what another program writes, or what you paste.
-Two files with one value in each line are compared as lists: which items are only in one of them.
+Two files with one value in each line or row are compared as lists: which items are only in one of them.
 Their order, capital letters and spaces around an item do not matter then.
 
 Options:
@@ -50,10 +54,12 @@ Options:
       --ignore-column NAME
                         Leave this column out of the comparison, in both files. Give it more
                         than once for more columns
-      --header-row LINE The number of the line with the names of the columns, for a file that
-                        has a title or something else above them. Nothing above that line is
+      --header-row ROW  The number of the line or row with the names of the columns, for a file
+                        that has a title or something else above them. Nothing above it is
                         compared. For a file without names of columns give none: its columns
                         are called A, B, C, as in Excel, and its first row is compared too
+      --sheet NAME      The sheet of an Excel workbook to compare. Needed only when more than one
+                        sheet has values
       --list            Both files are lists: every line is one item, whatever signs are in it.
                         Needed only when the program takes a list for a table
       --items GROUP     For lists: write only the items of one group, one in each line, ready to
@@ -79,8 +85,8 @@ Options:
   -V, --version         Show the version
       --license         Show the license
 
---header-row, --decimal, --dates, --separator and --encoding can be for only one of the files:
---header-row first=4 --encoding second=windows-1250
+--header-row, --sheet, --decimal, --dates, --separator and --encoding can be for only one of the
+files: --sheet first=May --sheet second=June --header-row first=4
 --ignore-case and --ignore-zeros are for every column, the key too. --tolerance and --empty are
 for the values that are compared, and not for the key or for lists. None of them goes together
 with --exact.
@@ -145,6 +151,11 @@ fn names_of(tables: [&Table; 2], pair: ColumnPair) -> [&str; 2] {
     [&first[pair.first], &second[pair.second]]
 }
 
+/// What the places of a file are counted in: a text has lines, and a sheet has rows.
+fn line_word(table: &Table) -> &'static str {
+    if table.is_sheet() { "row" } else { "line" }
+}
+
 fn rows(number: u64) -> String {
     count(number, "row", "rows")
 }
@@ -193,9 +204,10 @@ fn allowed_values(option: &str) -> &'static str {
             "Give a number that is not negative, with a point before the fraction, such as 0.01"
         }
         HEADER_ROW => {
-            "Give the number of the line with the names of the columns, such as 4, or none for a \
+            "Give the number of the line or row with the names of the columns, such as 4, or none for a \
              file without them"
         }
+        SHEET => "Give the name of a sheet, as it stands on its tab",
         ITEMS => "Give first, second, both or repeated",
         EMPTY => {
             "A cell with nothing in it is known to be empty. Give a word that means the same, such \
@@ -203,6 +215,25 @@ fn allowed_values(option: &str) -> &'static str {
         }
         _ => "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2",
     }
+}
+
+/// Options that change nothing, because they are for another kind of file.
+pub fn useless(names: &[String; 2], options: &[(&str, usize)]) -> String {
+    let one = |&(option, file): &(&str, usize)| {
+        let name = &names[file];
+        if option == SHEET {
+            format!("error: '{option}' is for workbooks, and '{name}' has no sheets. Leave it out.")
+        } else {
+            format!(
+                "error: '{option}' is for text files, such as CSV, and '{name}' is a workbook. Leave \
+                 it out."
+            )
+        }
+    };
+    let mut all: Vec<String> = options.iter().map(one).collect();
+    // The same file can be given twice.
+    all.dedup();
+    all.join("\n")
 }
 
 pub fn mistake(mistake: &Mistake) -> String {
@@ -255,7 +286,7 @@ pub fn mistake(mistake: &Mistake) -> String {
              list does not matter: the result says which of them are only in one list."
         ),
         Mistake::NotWithList { option } => format!(
-            "error: '{option}' cannot be used together with '{LIST}'. In a list every line is one \
+            "error: '{option}' cannot be used together with '{LIST}'. In a list every line or row is one \
              item, so there are no columns."
         ),
         Mistake::OneInput => "error: only one of the two files can be '-'. Standard input can be \

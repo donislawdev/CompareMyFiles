@@ -132,7 +132,7 @@ impl NearSearch {
 /// Why the keys of these two rows differ, all columns of the key together.
 fn reasons(sides: Sides, rows: [u32; 2]) -> Reasons {
     let [first, second] =
-        Side::BOTH.map(|side| sides.cells(&sides.plan.key, side, rows[side.index()] as usize));
+        Side::BOTH.map(|side| sides.texts(&sides.plan.key, side, rows[side.index()] as usize));
     first
         .zip(second)
         .filter(|(one, other)| one != other)
