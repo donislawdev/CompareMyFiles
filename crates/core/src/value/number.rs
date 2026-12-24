@@ -129,7 +129,8 @@ impl Number {
         (self.negative, self.digits)
     }
 
-    /// Whether `end` is this number with zeros in place of so many of its last digits.
+    /// Whether `end` is this number with zeros in place of so many of its last digits. They are
+    /// never all of its digits, and it has no more than 38 of them, so the powers fit.
     fn ends_in_zeros(self, lost: u32, end: Self) -> bool {
         // The last digit of `end` that is not a zero cannot stand in the place of a lost one.
         let zeros = u32::try_from(end.power - self.power - i64::from(lost)).ok();

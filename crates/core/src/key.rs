@@ -15,8 +15,10 @@ use crate::groups::{NONE, number};
 use crate::sample::{spread, thinned};
 use crate::value::ways;
 use crate::{ColumnPair, KeyGuess, Matcher, Plan, Side, Sides, Step, Table};
-pub use counter::only_counts;
+use counter::only_counts;
 use scan::Scan;
+
+pub use counter::counts_anew;
 
 /// Up to this many rows the answer is exact. In a longer table so many stand for all of them.
 const LOOKED_AT: usize = 10_000;
