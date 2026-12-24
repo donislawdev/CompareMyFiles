@@ -1,8 +1,9 @@
 //! Files for the built program and what it said about them.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// A folder with these files, new for every test.
 pub fn folder(test: &str, files: &[(&str, &[u8])]) -> PathBuf {
@@ -23,16 +24,37 @@ pub struct Said {
     pub err: String,
 }
 
+/// The program with these arguments, not started yet.
+pub fn program(folder: &Path, args: &[&str]) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_compare-my-files"));
+    program.args(args).current_dir(folder);
+    program
+}
+
 pub fn run_in(folder: &Path, args: &[&str]) -> Said {
+    said(program(folder, args).output().expect("it starts"))
+}
+
+/// Runs it with this text on standard input.
+pub fn run_typing(folder: &Path, args: &[&str], typed: &[u8]) -> Said {
+    let mut program = program(folder, args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("it starts");
+    let mut input = program.stdin.take().expect("a pipe");
+    input.write_all(typed).expect("written");
+    drop(input);
+    said(program.wait_with_output().expect("it ends"))
+}
+
+fn said(output: Output) -> Said {
     let Output {
         status,
         stdout,
         stderr,
-    } = Command::new(env!("CARGO_BIN_EXE_compare-my-files"))
-        .args(args)
-        .current_dir(folder)
-        .output()
-        .expect("it starts");
+    } = output;
     let text = |bytes| String::from_utf8(bytes).expect("the program writes UTF-8");
     Said {
         code: status.code().expect("it ends by itself"),

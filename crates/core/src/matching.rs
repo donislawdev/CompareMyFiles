@@ -3,59 +3,69 @@
 //! Rows with the same key form a group. The time grows with the number of rows and not with
 //! its square, also when one key repeats a hundred thousand times.
 
-use alloc::vec;
-use alloc::vec::Vec;
-use core::cmp::Ordering;
-use core::hash::{BuildHasher, Hash, Hasher};
-
-use foldhash::fast::FixedState;
 use hashbrown::HashTable;
 
-use crate::matches::{NONE, number};
-use crate::value::{Exact, Value};
-use crate::{ColumnPair, Matches, Side, Sides, Step};
-
-/// How each column of the key is read in the two files, or nothing for one compared as text.
-pub type KeyWays = Vec<Option<[usize; 2]>>;
+use crate::groups::{Groups, NONE, number};
+use crate::likeness::{ColumnWays, Likeness};
+use crate::plan::Place;
+use crate::settle::{Rules, Settler};
+use crate::{Matches, Side, Sides, Step};
 
 pub struct Matcher {
-    /// Empty when the whole key is compared as text, which is what almost always happens.
-    ways: KeyWays,
+    /// What makes two keys the same. Almost always it is only the same text.
+    key: Likeness,
     /// Numbers of groups, found by the hash of their key.
     index: HashTable<u32>,
-    /// The first row of each group in each file.
-    heads: Vec<[u32; 2]>,
-    /// The next row with the same key, for each row of each file.
-    next: [Vec<u32>; 2],
+    groups: Groups,
+    keeps_groups: bool,
     /// Rows not put into a group yet.
     left: [usize; 2],
-    /// Groups whose rows are already paired.
-    settled: usize,
-    partner: Vec<u32>,
     without_key: [usize; 2],
-    repeated_keys: [usize; 2],
+    settler: Settler,
 }
 
 impl Matcher {
+    /// Matches the rows of tables by the texts of their keys. Items of lists are the same also
+    /// when they are only written in another way.
     #[must_use]
     pub fn new(sides: Sides) -> Self {
-        Self::by_value(sides, Vec::new())
+        Self::by_value(sides, ColumnWays::new())
     }
 
     /// Matches keys that are the same number or date, also when their texts differ.
     #[must_use]
-    pub fn by_value(sides: Sides, ways: KeyWays) -> Self {
+    pub fn by_value(sides: Sides, ways: ColumnWays) -> Self {
+        let mut key = Likeness {
+            ways,
+            ..Likeness::PLAIN
+        };
+        if sides.plan.is_list {
+            key.ignored = sides.plan.ignored();
+        }
+        Self::by(sides, key)
+    }
+
+    /// Matches the rows once more, and now keys that are only written in another way are the
+    /// same.
+    #[must_use]
+    pub fn loosely(sides: Sides, matches: &Matches) -> Self {
+        let key = Likeness {
+            ways: matches.key.ways.clone(),
+            ignored: sides.plan.ignored(),
+        };
+        Self::by(sides, key)
+    }
+
+    fn by(sides: Sides, key: Likeness) -> Self {
         let rows = Side::BOTH.map(|side| sides.table(side).rows());
         Self {
-            ways,
+            key,
             index: HashTable::with_capacity(rows[1]),
-            heads: Vec::with_capacity(rows[1]),
-            next: rows.map(|rows| vec![NONE; rows]),
+            groups: Groups::new(rows),
+            keeps_groups: sides.plan.is_list,
             left: rows,
-            settled: 0,
-            partner: vec![NONE; rows[0]],
             without_key: [0; 2],
-            repeated_keys: [0; 2],
+            settler: Settler::new(rows[0]),
         }
     }
 
@@ -73,27 +83,19 @@ impl Matcher {
                 return Step::More;
             }
         }
-        let until = self.heads.len().min(self.settled.saturating_add(rows));
-        for group in self.settled..until {
-            self.settle(sides, self.heads[group]);
-        }
-        self.settled = until;
-        if until < self.heads.len() {
-            Step::More
-        } else {
-            Step::Done
-        }
+        let rules = Rules {
+            key: &self.key,
+            values: None,
+        };
+        self.settler.step(sides, &self.groups, rules, rows)
     }
 
     #[must_use]
     pub fn finish(self) -> Matches {
-        let second_rows = self.next[1].len();
-        Matches::new(
-            self.partner,
-            second_rows,
-            self.without_key,
-            self.repeated_keys,
-        )
+        let mut matches = self.settler.finish(self.groups, self.keeps_groups);
+        matches.key = self.key;
+        matches.without_key = self.without_key;
+        matches
     }
 
     /// The same, unless the rows were better matched by the texts of their keys. When as many
@@ -102,7 +104,7 @@ impl Matcher {
     #[must_use]
     pub fn finish_or(self, by_text: Matches) -> Matches {
         // With different notations one text has two values, so the texts cannot decide.
-        let is_alike = self.ways.iter().flatten().all(|[a, b]| a == b);
+        let is_alike = self.key.ways.iter().flatten().all(|[a, b]| a == b);
         let by_value = self.finish();
         let gained = by_value.pairs().saturating_sub(by_text.pairs());
         let repeated = |matches: &Matches| matches.repeated_keys.iter().sum::<usize>();
@@ -115,149 +117,47 @@ impl Matcher {
     }
 
     fn group(&mut self, sides: Sides, side: Side, row: usize) {
-        let key = &sides.plan.key;
-        if sides
-            .cells(key, side, row)
-            .all(|cell| cell.trim().is_empty())
-        {
+        let columns = &sides.plan.key;
+        if sides.has_no_key((side, row)) {
             self.without_key[side.index()] += 1;
             return;
         }
-        let ways = &self.ways;
-        let hash = hash_key(ways, sides, side, row);
-        let of_group = |heads: [u32; 2]| match heads {
-            [first, NONE] => (Side::First, first as usize),
-            [_, second] => (Side::Second, second as usize),
-        };
-        let found = self.index.find(hash, |&group| {
-            let (other, head) = of_group(self.heads[group as usize]);
-            if ways.is_empty() {
-                let cells = sides.cells(key, side, row);
-                return sides.cells(key, other, head).eq(cells);
+        let key = &self.key;
+        let hash = key.hash(sides, columns, (side, row));
+        let place_of = |heads: [u32; 2]| -> Place {
+            match heads {
+                [first, NONE] => (Side::First, first as usize),
+                [_, second] => (Side::Second, second as usize),
             }
-            key_cells(ways, sides, other, head).eq(key_cells(ways, sides, side, row))
+        };
+        let heads = &mut self.groups.heads;
+        let found = self.index.find(hash, |&group| {
+            let head = place_of(heads[group as usize]);
+            key.is_same(sides, columns, [head, (side, row)])
         });
         if let Some(&group) = found {
-            let head = &mut self.heads[group as usize][side.index()];
-            self.next[side.index()][row] = *head;
+            let head = &mut heads[group as usize][side.index()];
+            self.groups.next[side.index()][row] = *head;
             *head = number(row);
             return;
         }
-        let group = number(self.heads.len());
-        let mut heads = [NONE; 2];
-        heads[side.index()] = number(row);
-        self.heads.push(heads);
+        let group = number(heads.len());
+        let mut head = [NONE; 2];
+        head[side.index()] = number(row);
+        heads.push(head);
         self.index.insert_unique(hash, group, |&group| {
-            let (other, head) = of_group(self.heads[group as usize]);
-            hash_key(ways, sides, other, head)
+            key.hash(sides, columns, place_of(heads[group as usize]))
         });
     }
-
-    fn settle(&mut self, sides: Sides, heads: [u32; 2]) {
-        let mut repeats = false;
-        for (side, head) in heads.into_iter().enumerate() {
-            if head != NONE && self.next[side][head as usize] != NONE {
-                self.repeated_keys[side] += 1;
-                repeats = true;
-            }
-        }
-        let [first, second] = heads;
-        if first == NONE || second == NONE {
-            return;
-        }
-        if repeats {
-            self.settle_repeated(sides, heads);
-        } else {
-            self.partner[first as usize] = second;
-        }
-    }
-
-    /// Rows that are the same in every compared column go together first, and the rest goes
-    /// in the order of the files.
-    fn settle_repeated(&mut self, sides: Sides, heads: [u32; 2]) {
-        let compared = &sides.plan.compared;
-        let [first, second] = Side::BOTH.map(|side| {
-            let next = &self.next[side.index()];
-            let step = |row: &u32| Some(next[*row as usize]).filter(|&next| next != NONE);
-            let mut rows: Vec<(u64, u32)> = core::iter::successors(Some(heads[side.index()]), step)
-                .map(|row| (hash_row(sides, compared, side, row as usize), row))
-                .collect();
-            rows.sort_unstable();
-            rows
-        });
-        let mut rest = [Vec::new(), Vec::new()];
-        let (mut a, mut b) = (0, 0);
-        while let (Some(&(hash, row)), Some(&(other_hash, other))) = (first.get(a), second.get(b)) {
-            let order = hash.cmp(&other_hash);
-            if order == Ordering::Equal && same_row(sides, compared, row, other) {
-                self.partner[row as usize] = other;
-            } else {
-                rest[0].extend(order.is_le().then_some(row));
-                rest[1].extend(order.is_ge().then_some(other));
-            }
-            a += usize::from(order.is_le());
-            b += usize::from(order.is_ge());
-        }
-        rest[0].extend(first[a..].iter().map(|(_, row)| *row));
-        rest[1].extend(second[b..].iter().map(|(_, row)| *row));
-        rest.iter_mut().for_each(|rows| rows.sort_unstable());
-        for (&row, &other) in rest[0].iter().zip(&rest[1]) {
-            self.partner[row as usize] = other;
-        }
-    }
-}
-
-/// The hash only points at a candidate. The cells are always compared as well. Its seed is
-/// fixed, so the work is the same every time.
-fn hash_row(sides: Sides, columns: &[ColumnPair], side: Side, row: usize) -> u64 {
-    let mut hasher = FixedState::default().build_hasher();
-    // A text ends with a mark of its own here, so "a" and "bc" are not "ab" and "c".
-    sides
-        .cells(columns, side, row)
-        .for_each(|cell| cell.hash(&mut hasher));
-    hasher.finish()
-}
-
-/// A part of a key that is compared by its value or by its text.
-#[derive(PartialEq, Eq, Hash)]
-enum KeyCell<'a> {
-    Value(Exact),
-    Text(&'a str),
-}
-
-fn key_cells<'a>(
-    ways: &'a KeyWays,
-    sides: Sides<'a>,
-    side: Side,
-    row: usize,
-) -> impl Iterator<Item = KeyCell<'a>> {
-    let cells = sides.cells(&sides.plan.key, side, row).zip(ways);
-    cells.map(move |(cell, way)| {
-        let value = way.and_then(|way| Value::read(cell)?.exact(way[side.index()]));
-        value.map_or(KeyCell::Text(cell), KeyCell::Value)
-    })
-}
-
-fn hash_key(ways: &KeyWays, sides: Sides, side: Side, row: usize) -> u64 {
-    if ways.is_empty() {
-        return hash_row(sides, &sides.plan.key, side, row);
-    }
-    let mut hasher = FixedState::default().build_hasher();
-    key_cells(ways, sides, side, row).for_each(|cell| cell.hash(&mut hasher));
-    hasher.finish()
-}
-
-fn same_row(sides: Sides, columns: &[ColumnPair], first: u32, second: u32) -> bool {
-    let second = sides.cells(columns, Side::Second, second as usize);
-    sides.cells(columns, Side::First, first as usize).eq(second)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Plan;
     use crate::table::tests::table;
+    use crate::{ColumnPair, Plan};
     use alloc::string::{String, ToString};
+    use alloc::vec::Vec;
     use core::ops::Range;
 
     /// A plan for two tables with the same columns.
@@ -276,6 +176,7 @@ mod tests {
             alone: [Vec::new(), Vec::new()],
             notation: crate::Notation::default(),
             allowed: crate::Allowed::default(),
+            is_list: false,
         }
     }
 
@@ -344,10 +245,10 @@ mod tests {
             second: &second,
             plan: &plan,
         };
-        assert_ne!(
-            hash_row(sides, &plan.key, Side::First, 0),
-            hash_row(sides, &plan.key, Side::Second, 0)
-        );
+        let [one, other] = Side::BOTH.map(|side| (side, 0));
+        let hash = |place| Likeness::PLAIN.hash(sides, &plan.key, place);
+        assert_ne!(hash(one), hash(other));
+        assert!(!Likeness::PLAIN.is_same(sides, &plan.key, [one, other]));
     }
 
     #[test]

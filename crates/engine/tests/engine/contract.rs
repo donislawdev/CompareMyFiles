@@ -90,6 +90,7 @@ fn a_person_can_say_how_a_file_is_saved() {
     let spec = InputSpec {
         encoding: Encoding::named("latin2"),
         separator: Some(b':'),
+        is_list: false,
     };
     let file = read_bytes(b"a:b\n\xB1,\xA1:2\n", spec, 3).expect("a table");
     assert_eq!(file.table.cell(0, 0), "\u{105},\u{104}");
@@ -248,8 +249,9 @@ proptest! {
         bytes in proptest::collection::vec(prop_oneof![any::<u8>(), Just(b','), Just(b'"'), Just(b'\n'), Just(b'\r')], 0..200),
         size in 1..99usize,
         given in prop_oneof![Just(None), Just(Some("windows-1250")), Just(Some("utf-8")), Just(Some("utf-16be")), Just(Some("shift_jis"))],
+        is_list: bool,
     ) {
-        let spec = InputSpec { encoding: given.and_then(Encoding::named), separator: None };
+        let spec = InputSpec { encoding: given.and_then(Encoding::named), separator: None, is_list };
         let answer = |size| read_bytes(&bytes, spec, size).map(|file| (shown(&file), file.notes));
         prop_assert_eq!(answer(size), answer(usize::MAX));
     }

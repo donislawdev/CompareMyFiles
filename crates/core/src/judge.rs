@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use crate::allowed::Allowed;
+use crate::groups::number;
 use crate::habit::Question;
-use crate::matches::number;
 use crate::profile::Profile;
 use crate::sample::{hash, hash_or_zero};
 use crate::table::PairedColumn;

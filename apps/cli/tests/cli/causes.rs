@@ -41,6 +41,7 @@ What changed
 such as 'Kod' and 'K<U+043E>d'
   'City' in 1 row: no value in the second file, such as 'Gda\u{144}sk' and ''
   'Code' in 1 row: zeros at the start only in the first file, such as '007' and '7'
+    To ignore zeros at the start in every column, add --ignore-zeros
   'Code' in 1 row: the same number or date written in another way, such as '5' and '5.0'
     This was compared as text, because the column also has '007' in line 2 of 'a.csv'
 

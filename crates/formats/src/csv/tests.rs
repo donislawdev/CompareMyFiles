@@ -8,7 +8,7 @@ fn read(text: &str, amount: usize) -> Result<(Table, Vec<Note>), ReadProblem> {
     for piece in letters.chunks(amount) {
         reader.take(&piece.iter().collect::<String>())?;
     }
-    reader.finish()
+    reader.finish(false)
 }
 
 fn lines(first: &[u32]) -> Lines {
@@ -105,7 +105,7 @@ fn a_line_that_is_not_data_and_no_separator() {
                 .take(std::str::from_utf8(piece).expect("ASCII"))
                 .expect("small");
         }
-        let (table, notes) = reader.finish().expect("correct");
+        let (table, notes) = reader.finish(false).expect("correct");
         assert_eq!(
             (table.names(), rows(&table)),
             (&["Name".to_owned()][..], vec![row(3, &["a,b;c"])])

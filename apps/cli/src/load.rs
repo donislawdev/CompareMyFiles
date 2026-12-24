@@ -1,14 +1,15 @@
 //! Reading both files, piece by piece, so that neither is in memory next to its table.
 
 use std::ffi::OsString;
-use std::io::{self, Cursor, Read, Seek};
+use std::io::{self, Cursor, IsTerminal, Read, Seek};
 use std::panic::resume_unwind;
 use std::{fs, thread};
 
 use compare_engine::{File, InputSpec, Read as Pass, ReadProblem, Reading, Step};
 
+use crate::args::STANDARD_INPUT;
 use crate::exit::Failure;
-use crate::{exit, say};
+use crate::{complain, exit, say};
 
 const PIECE: usize = 256 << 10;
 
@@ -57,9 +58,19 @@ pub fn both(
         };
         Failure { code, text }
     };
-    let mut sources = for_both([0, 1], |i| {
-        Source::open(&files[i]).map_err(|e| told(i, Trouble::System(e)))
+    let failed = |i, e| told(i, Trouble::System(e));
+    // A file that is not there is told before anybody types a list.
+    let opened = for_both([0, 1], |i| {
+        let is_file = files[i] != STANDARD_INPUT;
+        let source = is_file.then(|| Source::open(&files[i])).transpose();
+        source.map_err(|e| failed(i, e))
     })?;
+    let [first, second] = opened;
+    let given = |i: usize, source: Option<Source>| match source {
+        Some(source) => Ok(source),
+        None => Source::standard_input().map_err(|e| failed(i, e)),
+    };
+    let mut sources = [given(0, first)?, given(1, second)?];
     // When this fails, reading fails too, and then it is known which file it was.
     let identical = are_identical(&mut sources).unwrap_or(false);
     let [first, second] = sources;
@@ -140,14 +151,27 @@ fn are_identical([first, second]: &mut [Source; 2]) -> io::Result<bool> {
 
 impl Source {
     fn open(path: &OsString) -> io::Result<Self> {
-        let mut file = fs::File::open(path)?;
+        let file = fs::File::open(path)?;
         let before = file.metadata()?;
         if before.is_file() {
             return Ok(Self::Disk { file, before });
         }
+        Self::keep(file)
+    }
+
+    fn keep(mut from: impl Read) -> io::Result<Self> {
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        from.read_to_end(&mut bytes)?;
         Ok(Self::Kept(Cursor::new(bytes)))
+    }
+
+    /// What another program writes, or what somebody types or pastes.
+    fn standard_input() -> io::Result<Self> {
+        let input = io::stdin();
+        if input.is_terminal() {
+            complain(say::TYPE_THE_LIST);
+        }
+        Self::keep(input.lock())
     }
 
     fn size(&self) -> u64 {

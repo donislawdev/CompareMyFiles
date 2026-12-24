@@ -139,4 +139,6 @@ pub enum PlanProblem {
         name: String,
     },
     Unclear(Unclear),
+    /// Words for an empty cell or a tolerance were given for two lists.
+    OnlyForTables,
 }

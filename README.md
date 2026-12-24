@@ -3,7 +3,8 @@
 A free tool that compares two lists, tables or documents, finds the differences and says **why** they
 are there.
 
-> **Early development.** The command line can already compare two CSV files and say why they differ.
+> **Early development.** The command line can already compare two CSV files or two lists and say why
+> they differ.
 > The window and the page start, but they cannot compare anything yet. There is nothing to download.
 > This page describes what is being built, and it will say so when the first version is ready.
 

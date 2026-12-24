@@ -10,14 +10,23 @@ files.
 - The command line compares two CSV files: `compare-my-files old.csv new.csv --key ID`. It says how
   many rows changed, how many are the same and how many only one of the files has. Rows are matched by
   the key, so their order does not matter, and columns by their names.
+- It compares two lists as well: `compare-my-files invited.txt came.txt`. You see which items are only in
+  the first list, only in the second one, in both, and which are repeated and how many times. The order
+  does not matter, and neither do capital letters or a space after an item. An item that repeats a
+  different number of times is a difference.
+- `--items first` writes only the items of one group, one in each line, ready to be pasted somewhere else.
+  The other groups are `second`, `both` and `repeated`. `--list` is for lists that look like a table, such
+  as names with a comma inside.
+- A hyphen in place of a file means standard input, so you can paste a list or take it from another
+  program: `compare-my-files old.txt -`.
 - Every difference says why it is there. The result lists what changed and what is only written
   differently, column by column, with the number of rows and an example: a number was rounded, zeros at
   the start got lost, a text was cut off, letters were damaged by the wrong encoding, there is a space
   nobody sees, or a Cyrillic letter that looks like a Latin one. When nothing explains a difference, it
   says that it is another value.
-- You decide what is no difference: `--ignore-case` for Anna and ANNA, `--tolerance 0.01` for numbers
-  that are close, and `--empty NULL` for a word that means an empty cell. The result offers them where
-  they would help.
+- You decide what is no difference: `--ignore-case` for Anna and ANNA, `--ignore-zeros` for 007 and 7,
+  `--tolerance 0.01` for numbers that are close, and `--empty NULL` for a word that means an empty cell.
+  The result offers them where they would help.
 - The same number or date written in two ways is not a difference: `1 234,50 PLN` and `1234.5`, `5%` and
   `0.05`, `03.04.2026` and `2026-04-03`. Neither is an extra space or another kind of dash. Such rows
   have a count of their own. With `--exact` they count as changed.
@@ -31,6 +40,12 @@ files.
 - When a column has another name in the second file, such as `Price` and `Cost`, the program notices that
   the values are the same and says in how many rows. `--same-column Price Cost` compares the two.
 - A key that leads almost nowhere is called out, with a better one if there is one.
+- A space nobody sees in a key does not part two rows any more. When keys differ only in capital letters
+  or in zeros at the start, the rows are not matched, but the result says how many there are and which
+  option matches them.
+- Rows that have the same key are paired by their values first, also when a value is written differently,
+  such as `1.50` and `1.5`.
+- Ctrl+C ends the program with the code 130 on Windows too, as it does on Linux and macOS.
 - It finds out by itself what separates the values and how the letters are saved, so a file from Excel
   in one language can be compared with a file from another program. When it had to guess, it says so.
   `--separator` and `--encoding` decide it for both files or for one of them.

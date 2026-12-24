@@ -4,39 +4,75 @@ use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::{Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
 
-/// The first row with a value is the header. Choosing another one will not read the file again,
-/// because the cells stay as they are.
-const HEADER_ROWS: usize = 1;
-
-#[derive(Debug)]
+/// Rows of values under a header, or a list without one. Taking the same cells for the other of
+/// the two does not copy them and does not read the file again.
+#[derive(Debug, Clone)]
 pub struct Table {
-    cells: Cells,
+    cells: Arc<Cells>,
     names: Vec<String>,
+    /// The first row with a value is the header of a table.
+    header_rows: usize,
 }
 
 impl Table {
     /// # Errors
     /// `Empty` when there is not even a header.
     pub fn new(cells: Cells) -> Result<(Self, Vec<Note>), ReadProblem> {
-        if cells.rows() < HEADER_ROWS {
+        if cells.rows() == 0 {
             return Err(ReadProblem::Empty);
         }
         let (names, notes) = name_columns(cells.columns());
-        Ok((Self { cells, names }, notes))
+        let table = Self {
+            cells: Arc::new(cells),
+            names,
+            header_rows: 1,
+        };
+        Ok((table, notes))
+    }
+
+    /// A list: every row is an item, the first one too. Without a row it is an empty list.
+    #[must_use]
+    pub fn of_items(cells: Cells) -> Self {
+        Self {
+            cells: Arc::new(cells),
+            names: vec![letters(0)],
+            header_rows: 0,
+        }
+    }
+
+    /// The same cells as a list and the column its items are in, when only one column has any.
+    #[must_use]
+    pub fn as_list(&self) -> Option<(Self, usize)> {
+        let mut columns = (0..self.names.len()).filter(|&column| !self.is_blank(column));
+        let column = columns.next().unwrap_or_default();
+        let list = Self {
+            cells: Arc::clone(&self.cells),
+            names: (0..self.names.len()).map(letters).collect(),
+            header_rows: 0,
+        };
+        columns.next().is_none().then_some((list, column))
+    }
+
+    /// Whether every row is an item, the first one too.
+    #[must_use]
+    pub const fn is_list(&self) -> bool {
+        self.header_rows == 0
     }
 
     /// Rows below the header that have a value.
     #[must_use]
     pub fn rows(&self) -> usize {
-        self.cells.rows() - HEADER_ROWS
+        self.cells.rows() - self.header_rows
     }
 
     #[must_use]
-    pub const fn empty_rows(&self) -> &Lines {
+    pub fn empty_rows(&self) -> &Lines {
         self.cells.empty_rows()
     }
 
@@ -48,18 +84,19 @@ impl Table {
     /// A column with neither a name nor a value is not a column of the table.
     #[must_use]
     pub fn is_blank(&self, column: usize) -> bool {
-        self.cells.columns()[column].is_empty()
+        let column = self.cells.columns().get(column);
+        column.is_none_or(Column::is_empty)
     }
 
     #[must_use]
     pub fn cell(&self, column: usize, row: usize) -> &str {
-        self.cells.columns()[column].cell(row + HEADER_ROWS)
+        self.cells.columns()[column].cell(row + self.header_rows)
     }
 
     /// The line of the file this row starts in.
     #[must_use]
     pub fn line(&self, row: usize) -> u32 {
-        self.cells.line(row + HEADER_ROWS)
+        self.cells.line(row + self.header_rows)
     }
 }
 
@@ -200,5 +237,15 @@ pub(crate) mod tests {
     fn a_header_alone_is_a_table_and_nothing_is_not() {
         assert_eq!(table("Id|Name").rows(), 0);
         assert_eq!(Table::new(cells("\n|\n")).err(), Some(ReadProblem::Empty));
+    }
+
+    #[test]
+    fn a_list_has_no_header_and_can_be_empty() {
+        let (list, column) = table("|Anna|\n|Jan|").as_list().expect("one column");
+        assert_eq!((list.rows(), column), (2, 1));
+        assert_eq!((list.cell(1, 0), list.line(1)), ("Anna", 2));
+        assert!(table("Id|Name\n1").as_list().is_none());
+        let (none, column) = Table::of_items(cells("\n")).as_list().expect("a list");
+        assert_eq!((none.rows(), none.names().len(), column), (0, 1, 0));
     }
 }

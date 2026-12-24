@@ -5,7 +5,7 @@ use std::path::Path;
 
 use compare_engine::{
     ColumnPair, CompareSpec, DateOrder, DecimalSign, InputSpec, Notation, Outcome, PlanProblem,
-    RowState, Stop, Unclear, ValueKind,
+    RowState, Unclear, ValueKind,
 };
 
 use crate::support::{both, finish, pair};
@@ -16,7 +16,11 @@ pub const DAY: Option<DateOrder> = Some(DateOrder::DayFirst);
 pub const MONTH: Option<DateOrder> = Some(DateOrder::MonthFirst);
 
 /// Two files with the columns `k` and `v`. The key counts the rows.
-pub fn compare(first: &[&str], second: &[&str], spec: CompareSpec) -> Result<Outcome, Stop> {
+pub fn compare(
+    first: &[&str],
+    second: &[&str],
+    spec: CompareSpec,
+) -> Result<Outcome, Vec<PlanProblem>> {
     let spec = CompareSpec {
         key: vec!["k".to_owned()],
         ..spec
@@ -49,9 +53,9 @@ const fn sign(state: RowState) -> char {
 pub fn states(first: &[&str], second: &[&str], notation: Notation) -> String {
     let outcome = match compare(first, second, by(notation)) {
         Ok(outcome) => outcome,
-        Err(stop) => {
-            let one_question = matches!(&stop, Stop::Settings(all) if matches!(all[..], [PlanProblem::Unclear(_)]));
-            assert!(one_question, "{stop:?}");
+        Err(problems) => {
+            let is_one_question = matches!(problems[..], [PlanProblem::Unclear(_)]);
+            assert!(is_one_question, "{problems:?}");
             return "?".to_owned();
         }
     };
@@ -189,10 +193,7 @@ fn a_question_says_what_it_is_about_and_takes_the_answer() {
         rows: [1, 1],
         open: [true, false],
     };
-    assert_eq!(
-        problems,
-        Some(Stop::Settings(vec![PlanProblem::Unclear(question)]))
-    );
+    assert_eq!(problems, Some(vec![PlanProblem::Unclear(question)]));
     let by = |decimal| {
         states(
             &first,
@@ -307,90 +308,4 @@ fn the_rest_of_the_file_and_the_other_file_can_answer_together() {
         ..Notation::default()
     };
     assert_eq!(notation(first, second), Some((0, dates, 1)));
-}
-
-/// Partners of the rows of the first file, matched by the column `k`.
-fn partners(first: &str, second: &str, notation: Notation) -> Result<Vec<Option<usize>>, Stop> {
-    let spec = CompareSpec {
-        key: vec!["k".to_owned()],
-        notation,
-        ..CompareSpec::default()
-    };
-    let files = pair(
-        &format!("k;v\n{first}").replace(';', ","),
-        &format!("k,v\n{second}"),
-    );
-    let outcome = finish(&files, &spec)?;
-    Ok((0..files.first.table.rows())
-        .map(|row| outcome.matches.partner(row))
-        .collect())
-}
-
-#[test]
-fn a_key_can_be_written_differently_too() {
-    let plain = Notation::default();
-    let by = |first: &str, second: &str| partners(first, second, plain).expect("a result");
-    assert_eq!(
-        by("1 001;a\n1 002;b\n7;c", "7,c\n1001,a\n1002,b"),
-        [Some(1), Some(2), Some(0)]
-    );
-    assert_eq!(
-        by("25.04.2026;a\n26.04.2026;b", "2026-04-26,b\n2026-04-25,a"),
-        [Some(1), Some(0)]
-    );
-    // Sections of a book: 1.1 and 1.10 are two of them, and 2.3 is not 2.30.
-    assert_eq!(
-        by("1.1;a\n1.10;b\n2.3;c", "1.1,a\n1.10,b\n2.30,c"),
-        [Some(0), Some(1), None]
-    );
-    // A code among the keys makes all of them codes.
-    assert_eq!(by("1.50;a\n007;b", "1.5,a\n007,b"), [None, Some(1)]);
-    let exact = Notation {
-        exact: true,
-        ..plain
-    };
-    assert_eq!(partners("1.50;a", "1.5,a", exact), Ok(vec![None]));
-}
-
-#[test]
-fn an_unclear_key_is_a_question() {
-    let files = ("03/04/2026;a\n05/06/2026;b", "2026-04-03,a\n2026-06-05,b");
-    let by = |dates| {
-        partners(
-            files.0,
-            files.1,
-            Notation {
-                dates,
-                ..Notation::default()
-            },
-        )
-    };
-    let Err(Stop::Settings(problems)) = by([None; 2]) else {
-        panic!("it has to ask");
-    };
-    let [
-        PlanProblem::Unclear(Unclear {
-            kind: ValueKind::Date,
-            open,
-            ..
-        }),
-    ] = problems[..]
-    else {
-        panic!("{problems:?}");
-    };
-    assert_eq!(open, [true, false]);
-    assert_eq!(by([DAY, None]), Ok(vec![Some(0), Some(1)]));
-    assert_eq!(by([MONTH, None]), Ok(vec![None, None]));
-    // The same texts, and the person says that they are different days.
-    let same = "03/04/2026;a\n04/03/2026;b";
-    let dates = [DAY, MONTH];
-    let found = partners(
-        same,
-        &same.replace(';', ","),
-        Notation {
-            dates,
-            ..Notation::default()
-        },
-    );
-    assert_eq!(found, Ok(vec![Some(1), Some(0)]));
 }

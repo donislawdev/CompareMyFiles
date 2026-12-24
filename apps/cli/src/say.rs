@@ -4,27 +4,37 @@
 mod causes;
 mod command;
 mod example;
+mod lists;
+mod near;
+mod notes;
 mod problems;
 mod result;
 mod unclear;
+mod why;
 
+pub use lists::items;
+pub use notes::notes;
 pub use problems::{changed, not_opened, not_read, not_written, unbalanced, wrong_settings};
 pub use result::result;
 
 use compare_engine::{ColumnPair, KeyGuess, Table};
 
 use crate::args::{
-    DATES, DECIMAL, EMPTY, EXACT, Mistake, SAME_COLUMN, SEPARATOR, SIGNS, TOLERANCE,
+    DATES, DECIMAL, EMPTY, EXACT, ITEMS, LIST, Mistake, SAME_COLUMN, SEPARATOR, SIGNS, TOLERANCE,
 };
 
 pub const HELP: &str = "\
-Compare two CSV files, see how many rows differ and why.
+Compare two CSV files or two lists, see what differs and why.
 
 This is an early development version. It reads CSV and other text files with a separator
 between the values. The same number or date written in another way, such as 1,234.50 and
 1234.5, is counted apart and is not a difference.
 
 Usage: compare-my-files FIRST SECOND [OPTIONS]
+
+A hyphen in place of a file means standard input: what another program writes, or what you paste.
+Two files with one value in each line are compared as lists: which items are only in one of them.
+Their order, capital letters and spaces around an item do not matter then.
 
 Options:
       --key COLUMN      The column that says which rows belong together, such as an ID.
@@ -33,7 +43,12 @@ Options:
       --same-column NAME NAME
                         One column that has two names: the name in the first file and then
                         the name in the second file
+      --list            Both files are lists: every line is one item, whatever signs are in it.
+                        Needed only when the program takes a list for a table
+      --items GROUP     For lists: write only the items of one group, one in each line, ready to
+                        be pasted: first (only in the first list), second, both or repeated
       --ignore-case     Count capital and small letters as the same: Anna and ANNA
+      --ignore-zeros    Count zeros at the start as nothing: 007 and 7
       --tolerance NUMBER
                         Count numbers as the same when they are no further apart than this,
                         such as 0.01
@@ -55,18 +70,26 @@ Options:
 
 --decimal, --dates, --separator and --encoding can be for only one of the files:
 --encoding second=windows-1250
---ignore-case, --tolerance and --empty are for the values that are compared, in every column,
-and not for the key. None of them goes together with --exact.
+--ignore-case and --ignore-zeros are for every column, the key too. --tolerance and --empty are
+for the values that are compared, and not for the key or for lists. None of them goes together
+with --exact.
 A file whose name starts with a hyphen goes after two hyphens: --key ID -- -a.csv b.csv
 
 Exit codes:
-  0  no differences, or only in the way the same values are written
-  1  there are differences
-  2  the command has to be corrected
-  3  a file cannot be read
-  4  the result cannot be written
-  5  the program itself went wrong
+  0    no differences, or only in the way the same values are written
+  1    there are differences
+  2    the command has to be corrected
+  3    a file cannot be read
+  4    the result cannot be written
+  5    the program itself went wrong
+  130  stopped with Ctrl+C
 ";
+/// For somebody who sees nothing happen.
+pub const TYPE_THE_LIST: &str = "\
+Type or paste the text here. Then press Enter and Ctrl+D, or on Windows Ctrl+Z and Enter.";
+pub const NOT_LISTS: &str = "\
+error: '--items' is for lists, and these files are tables. If every line of them is one item, add \
+--list too.";
 pub const SEE_HELP: &str = "Run 'compare-my-files --help' to see what is allowed.";
 pub const OUR_MISTAKE: &str = "\
 error: the program went wrong, and this is not your fault. There is no result.
@@ -146,12 +169,32 @@ fn list<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
     shown.join(", ") + &end
 }
 
+/// What can stand after an option.
+fn allowed_values(option: &str) -> &'static str {
+    match option {
+        SEPARATOR => {
+            "Give comma, semicolon, tab, pipe, space or one sign that is not a letter, a digit or \
+             a quotation mark"
+        }
+        DECIMAL => "Give point or comma",
+        DATES => "Give day-first or month-first",
+        TOLERANCE => {
+            "Give a number that is not negative, with a point before the fraction, such as 0.01"
+        }
+        ITEMS => "Give first, second, both or repeated",
+        EMPTY => {
+            "A cell with nothing in it is known to be empty. Give a word that means the same, such \
+             as NULL"
+        }
+        _ => "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2",
+    }
+}
+
 pub fn mistake(mistake: &Mistake) -> String {
     match mistake {
         Mistake::Unknown { given, meant } => {
             let hint = match meant {
                 Some(meant) => format!(" Did you mean '{meant}'?"),
-                None if given == "-" => " Reading from standard input is not possible yet.".into(),
                 None => String::new(),
             };
             format!("error: unknown argument '{}'.{hint}", visible(given))
@@ -169,33 +212,16 @@ pub fn mistake(mistake: &Mistake) -> String {
             "error: '{SAME_COLUMN}' needs two names after it: the name of the column in the first \
              file and its name in the second file. For example: {SAME_COLUMN} Price Cost"
         ),
-        Mistake::WrongValue { option, given } => {
-            let allowed = match *option {
-                SEPARATOR => {
-                    "Give comma, semicolon, tab, pipe, space or one sign that is not a letter, a \
-                     digit or a quotation mark"
-                }
-                DECIMAL => "Give point or comma",
-                DATES => "Give day-first or month-first",
-                TOLERANCE => {
-                    "Give a number that is not negative, with a point before the fraction, such \
-                     as 0.01"
-                }
-                EMPTY => {
-                    "A cell with nothing in it is known to be empty. Give a word that means the \
-                     same, such as NULL"
-                }
-                _ => {
-                    "Give a name such as utf-8, utf-16le, windows-1250, windows-1252 or iso-8859-2"
-                }
-            };
-            format!(
-                "error: '{}' is not a value for '{option}'. {allowed}.",
-                visible(given)
-            )
-        }
+        Mistake::WrongValue { option, given } => format!(
+            "error: '{}' is not a value for '{option}'. {}.",
+            visible(given),
+            allowed_values(option)
+        ),
         Mistake::Twice { option } if *option == TOLERANCE => {
             format!("error: '{option}' was given twice. Give it once, for all columns.")
+        }
+        Mistake::Twice { option } if *option == ITEMS => {
+            format!("error: '{option}' was given twice. Give it once, with one group.")
         }
         Mistake::Twice { option } => format!(
             "error: '{option}' was given twice for the same file. For different files, write \
@@ -205,6 +231,13 @@ pub fn mistake(mistake: &Mistake) -> String {
             "error: '{option}' cannot be used together with '{EXACT}', which compares all values \
              letter by letter."
         ),
+        Mistake::NotWithList { option } => format!(
+            "error: '{option}' cannot be used together with '{LIST}'. In a list every line is one \
+             item, so there are no columns."
+        ),
+        Mistake::OneInput => "error: only one of the two files can be '-'. Standard input can be \
+                              read only once."
+            .to_owned(),
         Mistake::NotText { option, given } => {
             format!(
                 "error: the value of '{option}' is not valid text: '{}'.",

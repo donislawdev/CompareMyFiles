@@ -1,8 +1,7 @@
 //! What the engine finds out itself: the key and the columns with another name.
 
 use compare_engine::{
-    Allowed, ColumnPair, CompareSpec, Comparison, KeyGuess, Notation, Outcome, PlanProblem,
-    Renamed, Stop,
+    Allowed, ColumnPair, CompareSpec, Comparison, KeyGuess, Notation, Outcome, PlanProblem, Renamed,
 };
 use proptest::prelude::*;
 
@@ -94,7 +93,7 @@ fn a_key_with_another_name_is_proposed_and_not_used() {
         renamed: Some(columns(0, 0)),
     };
     let answer = finish(&files, &settings(&[], &[])).err();
-    assert_eq!(answer, Some(Stop::Settings(vec![problem])));
+    assert_eq!(answer, Some(vec![problem]));
     let outcome = finish(&files, &settings(&[], &[["Id", "Code"]])).expect("a result");
     assert_eq!(
         (outcome.plan.key, outcome.ledger.same),
@@ -148,10 +147,9 @@ proptest! {
                 prop_assert_eq!(&outcome.renamed, &given.renamed);
                 check_renamed(&outcome);
             }
-            Err(Stop::Settings(problems)) => {
+            Err(problems) => {
                 prop_assert!(matches!(problems[..], [PlanProblem::NoKey { .. }]), "{:?}", problems);
             }
-            Err(Stop::Unbalanced(sums)) => prop_assert!(false, "{:?}", sums),
         }
     }
 }

@@ -1,21 +1,20 @@
 //! Why the values differ, one line for each cause.
 
-use compare_engine::{Cause, Comparison, Detail, Outcome, Reason, RowState, Table};
+use compare_engine::{Cause, Detail, Outcome, Reason, RowState, Table};
 
-use crate::args::IGNORE_CASE;
-
+use super::why::{self, Ignoring};
 use super::{command, count, example, names_of, rows, visible};
 
 /// Causes shown in each of the two lists.
 const SHOWN: usize = 10;
 
 /// Two lists: what changed a value, and what only writes it in another way.
-pub fn causes(names: &[String; 2], comparison: &Comparison, outcome: &Outcome) -> Vec<String> {
+pub fn causes(names: &[String; 2], outcome: &Outcome) -> Vec<String> {
     let all = &outcome.differences.causes;
     let ledger = &outcome.ledger;
     let about = About {
         names,
-        tables: [&comparison.first.table, &comparison.second.table],
+        tables: outcome.tables.each_ref(),
         outcome,
     };
     let mut lines = Vec::new();
@@ -62,26 +61,20 @@ struct About<'a> {
 
 impl About<'_> {
     fn line(&self, cause: &Cause) -> String {
-        let [column, _] = names_of(self.tables, cause.pair);
         let texts = self.example(cause);
         let reasons = cause.reasons.iter();
         let why: Vec<String> = reasons
             .map(|(reason, shown)| self.why(cause, reason, shown))
             .collect();
-        let is_hard_to_see = [
-            Reason::SpecialSpace,
-            Reason::Invisible,
-            Reason::Composition,
-            Reason::Lookalike,
-        ];
-        let marks = is_hard_to_see.into_iter().any(|r| cause.reasons.has(r));
-        format!(
-            "'{}' in {}: {}, {}",
-            visible(column),
-            rows(cause.rows),
-            why.join(" and "),
-            example::such_as(texts[0], texts[1], marks),
-        )
+        let place = if self.outcome.plan.is_list {
+            count(cause.rows, "item", "items")
+        } else {
+            let [column, _] = names_of(self.tables, cause.pair);
+            format!("'{}' in {}", visible(column), rows(cause.rows))
+        };
+        let marks = why::are_hard_to_see(cause.reasons);
+        let such_as = example::such_as(texts[0], texts[1], marks);
+        format!("{place}: {}, {such_as}", why.join(" and "))
     }
 
     /// The two values of the first row with this cause.
@@ -95,63 +88,15 @@ impl About<'_> {
     }
 
     fn why(&self, cause: &Cause, reason: Reason, shown: [bool; 2]) -> String {
-        let place = match shown {
-            [true, false] => "in the first file",
-            [false, true] => "in the second file",
-            _ => "in both files",
-        };
-        let is_in_both = shown[0] == shown[1];
-        match reason {
-            Reason::EdgeSpace => format!("a space before or after the value {place}"),
-            Reason::DoubleSpace => format!("more than one space in a row {place}"),
-            Reason::SpecialSpace => format!("a tab or a special space {place}"),
-            Reason::LineBreak if is_in_both => "another kind of line break".to_owned(),
-            Reason::LineBreak => format!("a line break {place}"),
-            Reason::Invisible => format!("an invisible character {place}"),
-            Reason::Composition => "letters with accents stored in another way".to_owned(),
-            Reason::Typography => "another quotation mark, apostrophe or dash".to_owned(),
-            Reason::Number => "the same number written in another way".to_owned(),
-            Reason::Date => "the same date written in another way".to_owned(),
-            Reason::Tolerance => self.outcome.plan.allowed.distance.map_or_else(
-                || "a difference within the tolerance".to_owned(),
-                |distance| format!("a difference of {distance} or less"),
-            ),
-            Reason::Case => "a difference in capital letters".to_owned(),
-            Reason::EmptyWord if is_in_both => "two words that mean an empty cell".to_owned(),
-            Reason::EmptyWord => format!("a word that means an empty cell {place}"),
-            Reason::LeadingZeros if is_in_both => "more or fewer zeros at the start".to_owned(),
-            Reason::LeadingZeros => format!("zeros at the start only {place}"),
-            Reason::Lookalike if is_in_both => {
-                "letters of different alphabets that look the same".to_owned()
-            }
-            Reason::Lookalike => {
-                format!("a Cyrillic or Greek letter that looks like a Latin one {place}")
-            }
-            Reason::Rounded => format!("rounded {place}"),
-            Reason::LostDigits => format!("the last digits became zeros {place}"),
-            Reason::CutOff => {
+        match (reason, self.outcome.plan.allowed.distance) {
+            (Reason::Tolerance, Some(distance)) => format!("a difference of {distance} or less"),
+            (Reason::CutOff, _) => {
                 let lengths = self.example(cause).map(|text| text.chars().count());
                 let length = lengths[0].min(lengths[1]) as u64;
-                format!(
-                    "cut off after {} {place}",
-                    count(length, "character", "characters")
-                )
+                let length = count(length, "character", "characters");
+                format!("cut off after {length} {}", why::place(shown))
             }
-            Reason::Damaged => {
-                let place = if is_in_both {
-                    "in one of the files"
-                } else {
-                    place
-                };
-                format!("letters damaged by the wrong encoding {place}")
-            }
-            Reason::Currency => "the same number in another currency".to_owned(),
-            Reason::AsText => "the same number or date written in another way".to_owned(),
-            Reason::SameText => "the same text, but another value, because the files write their \
-                                 numbers or dates in different ways"
-                .to_owned(),
-            Reason::Missing => format!("no value {place}"),
-            Reason::Other => "another value".to_owned(),
+            _ => why::why(reason, shown),
         }
     }
 
@@ -194,9 +139,7 @@ impl About<'_> {
                 "To count this as an empty cell in every column, add {option}"
             ));
         }
-        let is_case = |reason: Reason| reason.is_writing() || reason == Reason::Case;
-        let is_only_case = cause.reasons.iter().all(|(reason, _)| is_case(reason));
-        is_only_case
-            .then(|| format!("To ignore capital letters in every column, add {IGNORE_CASE}"))
+        let Ignoring { what, options } = why::ignoring(cause.reasons, &self.outcome.plan.allowed)?;
+        Some(format!("To ignore {what} in every column, add {options}"))
     }
 }

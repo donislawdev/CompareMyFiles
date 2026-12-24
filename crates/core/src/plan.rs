@@ -5,6 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::reason::ReasonSet;
 use crate::{Allowed, ColumnPair, Notation, PlanProblem, Side, Table};
 
 /// The settings of a comparison. The window, the page and the console fill in this one type.
@@ -32,7 +33,12 @@ pub struct Plan {
     pub alone: [Vec<usize>; 2],
     pub notation: Notation,
     pub allowed: Allowed,
+    /// Two lists are compared, and the key is the only column they have.
+    pub is_list: bool,
 }
+
+/// A row of one of the files.
+pub type Place = (Side, usize);
 
 /// Two tables and the plan of comparing them, which every step needs together.
 #[derive(Clone, Copy)]
@@ -63,9 +69,38 @@ impl<'a> Sides<'a> {
             .iter()
             .map(move |pair| table.cell(pair.of(side), row))
     }
+
+    /// Whether nothing in this row says where it belongs.
+    pub(crate) fn has_no_key(self, (side, row): Place) -> bool {
+        let mut cells = self.cells(&self.plan.key, side, row);
+        cells.all(|cell| cell.trim().is_empty())
+    }
 }
 
 impl Plan {
+    /// The plan for two lists, each in its only column.
+    #[must_use]
+    pub fn of_lists(columns: ColumnPair, spec: &CompareSpec) -> Self {
+        Self {
+            notation: spec.notation,
+            allowed: Allowed {
+                case: true,
+                ..spec.allowed.clone()
+            },
+            is_list: true,
+            ..Self::by_key_alone(columns)
+        }
+    }
+
+    /// Differences between two texts that do not make them two values.
+    pub(crate) fn ignored(&self) -> ReasonSet {
+        if self.notation.exact {
+            ReasonSet::EMPTY
+        } else {
+            self.allowed.ignored()
+        }
+    }
+
     /// A plan for counting how many rows one column pairs.
     pub(crate) fn by_key_alone(key: ColumnPair) -> Self {
         Self {
@@ -75,6 +110,7 @@ impl Plan {
             alone: [Vec::new(), Vec::new()],
             notation: Notation::default(),
             allowed: Allowed::default(),
+            is_list: false,
         }
     }
 }
@@ -143,6 +179,7 @@ impl Columns {
             alone: self.alone,
             notation: self.notation,
             allowed: self.allowed,
+            is_list: false,
         }
     }
 }

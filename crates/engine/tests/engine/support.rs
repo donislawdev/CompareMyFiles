@@ -1,8 +1,8 @@
 //! Asking the engine for a whole answer, the way a window does it piece by piece.
 
 use compare_engine::{
-    CompareSpec, Comparison, File, InputSpec, Outcome, Progress, Read, ReadProblem, Reading, Step,
-    Stop,
+    CompareSpec, Comparison, File, InputSpec, Outcome, PlanProblem, Progress, Read, ReadProblem,
+    Reading, Step, Stop,
 };
 
 /// Reads bytes cut into pieces of this size.
@@ -37,6 +37,7 @@ pub fn pair(first: &str, second: &str) -> Comparison {
     let spec = InputSpec {
         encoding: None,
         separator: Some(b','),
+        is_list: false,
     };
     let files = both([first.as_bytes(), second.as_bytes()], spec);
     Comparison {
@@ -45,12 +46,15 @@ pub fn pair(first: &str, second: &str) -> Comparison {
     }
 }
 
-pub fn finish(comparison: &Comparison, spec: &CompareSpec) -> Result<Outcome, Stop> {
-    let mut work = comparison.start(spec).map_err(Stop::Settings)?;
+/// The result, or every reason why these settings do not fit these files.
+pub fn finish(comparison: &Comparison, spec: &CompareSpec) -> Result<Outcome, Vec<PlanProblem>> {
+    let mut work = comparison.start(spec).map_err(|refusal| refusal.problems)?;
     loop {
-        match comparison.step(work)? {
-            Progress::More(next) => work = next,
-            Progress::Done(outcome) => return Ok(outcome),
+        match work.step() {
+            Ok(Progress::More(next)) => work = *next,
+            Ok(Progress::Done(outcome)) => return Ok(*outcome),
+            Err(Stop::Settings(refusal)) => return Err(refusal.problems),
+            Err(Stop::Unbalanced(sums)) => unreachable!("{sums:?}"),
         }
     }
 }

@@ -1,6 +1,8 @@
 //! Comparing the values of the paired rows, column after column, because the values of a column
 //! lie next to each other.
 //!
+//! The columns of the key come last, and only when keys with different texts were matched.
+//!
 //! Most values are the same text, and that is all they cost. A pair that differs is explained at
 //! once when the two texts are enough. The rest are doubts: they wait until the whole column
 //! has shown how it writes its numbers, how many decimals it has and how long its texts are.
@@ -11,21 +13,23 @@ use core::mem;
 
 use crate::differences::{Causes, Found};
 use crate::explain::{Doubt, Explainer, Facts};
+use crate::groups::number;
 use crate::habit::Question;
 use crate::judge::{Judge, PairKind};
+use crate::likeness::ColumnWays;
 use crate::longest::Longest;
-use crate::matches::number;
 use crate::reason::{Reason, Reasons};
 use crate::table::PairedColumn;
 use crate::value::{Value, Ways};
-use crate::{ColumnPair, Differences, Matches, RowState, Side, Sides, Step};
+use crate::{ColumnPair, Differences, Matches, Plan, RowState, Side, Sides, Step};
 
 pub struct Comparer {
     rows: Vec<RowState>,
+    /// How each finished column was read.
+    ways: ColumnWays,
     causes: Causes,
     questions: Vec<Question>,
     explainer: Explainer,
-    column: usize,
     row: usize,
     stage: Stage,
     doubts: Vec<(u32, Doubt)>,
@@ -46,11 +50,11 @@ impl Comparer {
         let allowed = sides.plan.allowed.clone();
         Self {
             rows: vec![RowState::Same; sides.first.rows()],
+            ways: Vec::new(),
             causes: Causes::default(),
             questions: Vec::new(),
             stage: first_stage(sides),
             explainer: Explainer::new(&sides.plan.notation, allowed),
-            column: 0,
             row: 0,
             doubts: Vec::new(),
         }
@@ -58,7 +62,14 @@ impl Comparer {
 
     /// Compares about this many cells.
     pub fn step(&mut self, sides: Sides, matches: &Matches, cells: usize) -> Step {
-        let Some(&pair) = sides.plan.compared.get(self.column) else {
+        let Plan { key, compared, .. } = sides.plan;
+        let key = if matches.key.is_plain() {
+            &[]
+        } else {
+            &key[..]
+        };
+        // Each finished column has its place in `ways`.
+        let Some(&pair) = compared.iter().chain(key).nth(self.ways.len()) else {
             return Step::Done;
         };
         let tables = [sides.first, sides.second];
@@ -125,6 +136,7 @@ impl Comparer {
         if self.questions.is_empty() {
             Ok(Differences {
                 rows: self.rows,
+                ways: self.ways,
                 causes: self.causes.finish(),
             })
         } else {
@@ -175,7 +187,8 @@ impl Comparer {
             .end_column(pair, |reasons| facts.detail(reasons));
         self.doubts.clear();
         self.row = 0;
-        self.column += 1;
+        let way = facts.judgement.and_then(|found| found.ways.all().next());
+        self.ways.push(way);
     }
 
     fn add(&mut self, row: usize, found: Found) {

@@ -1,11 +1,9 @@
 //! The built program, run the way a person or a script runs it.
 
-#[cfg(unix)]
-use std::io::Write;
 use std::path::Path;
-#[cfg(unix)]
-use std::process::Command;
 
+#[cfg(unix)]
+use crate::support::run_typing;
 use crate::support::{Said, folder, refused, run_in};
 
 fn run(args: &[&str]) -> Said {
@@ -73,8 +71,8 @@ What changed
 Notes
   a.csv: 1 empty row was skipped, in line 5.
   a.csv: 1 row has no value in the key, so nothing in the other file belongs to it.
-  b.csv: 1 key is in more than one row. Identical rows were paired first, the rest in the order \
-of the file.
+  b.csv: 1 key is in more than one row. Rows with the same values were paired first, the rest in \
+the order of the file.
 ";
     for _ in 0..2 {
         let said = run_in(&folder, &["a.csv", "b.csv", "--key", "id"]);
@@ -246,18 +244,8 @@ fn files_from_different_programs_are_compared() {
 #[test]
 fn a_file_from_another_program_is_read() {
     let folder = folder("pipe", &[("a.csv", b"Id;V\n1;x\n2;y\n")]);
-    let mut program = Command::new(env!("CARGO_BIN_EXE_compare-my-files"))
-        .args(["a.csv", "/dev/stdin", "--key", "Id"])
-        .current_dir(&folder)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("it starts");
-    let mut pipe = program.stdin.take().expect("a pipe");
-    pipe.write_all(b"Id,V\n2,y\n1,z\n").expect("written");
-    drop(pipe);
-    let output = program.wait_with_output().expect("it ends");
-    let text = String::from_utf8(output.stdout).expect("UTF-8");
-    assert_eq!(output.status.code(), Some(1), "{text}");
-    assert!(text.contains("1 changed   1 the same"), "{text}");
+    let args = ["a.csv", "/dev/stdin", "--key", "Id"];
+    let said = run_typing(&folder, &args, b"Id,V\n2,y\n1,z\n");
+    assert_eq!(said.code, 1, "{}", said.out);
+    assert!(said.out.contains("1 changed   1 the same"), "{}", said.out);
 }

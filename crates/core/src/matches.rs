@@ -4,9 +4,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::Side;
-
-/// No row. A table has fewer rows than this, because `cells.rs` limits its cells.
-pub const NONE: u32 = u32::MAX;
+use crate::groups::{Groups, NONE, number};
+use crate::likeness::Likeness;
 
 /// Pairs of rows and everything that did not get into a pair.
 #[derive(Debug, PartialEq, Eq)]
@@ -17,21 +16,21 @@ pub struct Matches {
     pub without_key: [usize; 2],
     /// Keys found in more than one row of a file.
     pub repeated_keys: [usize; 2],
+    /// What made two keys the same.
+    pub(crate) key: Likeness,
+    /// Kept only for the one who needs them later.
+    pub(crate) groups: Option<Groups>,
 }
 
 impl Matches {
     /// Every row with itself, for two files with the same bytes.
     #[must_use]
     pub fn identical(rows: usize) -> Self {
-        Self::new((0..rows).map(number).collect(), rows, [0; 2], [0; 2])
+        Self::new((0..rows).map(number).collect(), rows)
     }
 
-    pub(crate) fn new(
-        partner: Vec<u32>,
-        second_rows: usize,
-        without_key: [usize; 2],
-        repeated_keys: [usize; 2],
-    ) -> Self {
+    /// Pairs from the partner of each row of the first file. The rest is for the one who made them.
+    pub(crate) fn new(partner: Vec<u32>, second_rows: usize) -> Self {
         let mut used = vec![false; second_rows];
         let mut alone = [Vec::new(), Vec::new()];
         for (row, &second) in partner.iter().enumerate() {
@@ -45,8 +44,10 @@ impl Matches {
         Self {
             partner,
             alone,
-            without_key,
-            repeated_keys,
+            without_key: [0; 2],
+            repeated_keys: [0; 2],
+            key: Likeness::PLAIN,
+            groups: None,
         }
     }
 
@@ -68,9 +69,4 @@ impl Matches {
     pub fn alone(&self, side: Side) -> &[u32] {
         &self.alone[side.index()]
     }
-}
-
-/// Rows are counted in `usize` and kept in 4 bytes, which `cells.rs` makes enough.
-pub fn number(row: usize) -> u32 {
-    u32::try_from(row).unwrap_or(NONE)
 }

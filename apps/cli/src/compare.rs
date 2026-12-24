@@ -1,28 +1,33 @@
 //! Loading two files, asking the engine and choosing the exit code.
 
 use std::ffi::OsString;
+use std::io::{IsTerminal, stdout};
 
-use compare_engine::{CompareSpec, Comparison, InputSpec, Outcome, Progress, Stop, Unbalanced};
+use compare_engine::{CompareSpec, Comparison, Outcome, Progress, Stop, Unbalanced};
 
+use crate::args::{Pair, STANDARD_INPUT};
 use crate::exit::Failure;
 use crate::{exit, load, say};
 
 pub struct Answer {
     pub text: String,
+    /// For standard error, when the text is only for another program.
+    pub notes: String,
     pub code: u8,
 }
 
 /// # Errors
 /// The reason why there is no result.
-pub fn compare(
-    files: &[OsString; 2],
-    inputs: [InputSpec; 2],
-    spec: &CompareSpec,
-) -> Result<Answer, Failure> {
-    let names = files
-        .each_ref()
-        .map(|file| say::visible(&file.to_string_lossy()));
-    let loaded = load::both(files, &names, inputs)?;
+pub fn compare(pair: &Pair) -> Result<Answer, Failure> {
+    let files = &pair.files;
+    let names = files.each_ref().map(|file| {
+        if file == STANDARD_INPUT {
+            "standard input".to_owned()
+        } else {
+            say::visible(&file.to_string_lossy())
+        }
+    });
+    let loaded = load::both(files, &names, pair.inputs)?;
     let identical = loaded.identical;
     let [first, second] = loaded.files;
     let comparison = Comparison {
@@ -30,10 +35,10 @@ pub fn compare(
         second,
         identical,
     };
-    let outcome = finish(&comparison, spec).map_err(|stop| match stop {
-        Stop::Settings(problems) => Failure {
+    let outcome = finish(&comparison, &pair.spec).map_err(|stop| match stop {
+        Stop::Settings(refusal) => Failure {
             code: exit::WRONG_ARGUMENTS,
-            text: say::wrong_settings(&names, &comparison, &problems),
+            text: say::wrong_settings(&names, &refusal),
         },
         Stop::Unbalanced(Unbalanced(sums)) => Failure {
             code: exit::OUR_MISTAKE,
@@ -46,22 +51,39 @@ pub fn compare(
         exit::SAME
     };
     let one_file = identical && lead_to_one_file(files);
-    let text = say::result(&names, &comparison, &outcome, one_file);
-    Ok(Answer { text, code })
+    let mut notes = String::new();
+    let text = match (pair.items, &outcome.items) {
+        (None, _) => say::result(&names, &comparison, &outcome, one_file),
+        (Some(group), Some(items)) => {
+            say::notes(&mut notes, &names, &comparison, &outcome, one_file);
+            say::items(&outcome, items, group, stdout().is_terminal())
+        }
+        (Some(_), None) => {
+            return Err(Failure {
+                code: exit::WRONG_ARGUMENTS,
+                text: say::NOT_LISTS.to_owned(),
+            });
+        }
+    };
+    let notes = notes.trim().to_owned();
+    Ok(Answer { text, notes, code })
 }
 
 fn finish(comparison: &Comparison, spec: &CompareSpec) -> Result<Outcome, Stop> {
     let mut work = comparison.start(spec).map_err(Stop::Settings)?;
     loop {
-        match comparison.step(work)? {
-            Progress::More(next) => work = next,
-            Progress::Done(outcome) => return Ok(outcome),
+        match work.step()? {
+            Progress::More(next) => work = *next,
+            Progress::Done(outcome) => return Ok(*outcome),
         }
     }
 }
 
 /// Also through a link or another way to write the path.
 fn lead_to_one_file(files: &[OsString; 2]) -> bool {
+    if files.iter().any(|file| file == STANDARD_INPUT) {
+        return false;
+    }
     let [first, second] = files.each_ref().map(std::fs::canonicalize);
     matches!((first, second), (Ok(first), Ok(second)) if first == second)
 }

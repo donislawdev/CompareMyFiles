@@ -10,6 +10,9 @@ pub const NOT_READ: u8 = 3;
 pub const NOT_WRITTEN: u8 = 4;
 /// The program itself went wrong.
 pub const OUR_MISTAKE: u8 = 5;
+/// Somebody pressed Ctrl+C. A shell on Linux and macOS says the same number by itself.
+#[cfg(windows)]
+pub const INTERRUPTED: u8 = 130;
 
 /// Why there is no result: what to tell and the exit code that goes with it.
 pub struct Failure {

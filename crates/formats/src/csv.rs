@@ -140,7 +140,7 @@ impl CsvReader {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<(Table, Vec<Note>), ReadProblem> {
+    pub fn finish(mut self, is_list: bool) -> Result<(Table, Vec<Note>), ReadProblem> {
         match self.place {
             Place::Quoted { opened } => return Err(ReadProblem::UnclosedQuote { line: opened }),
             Place::Start if self.row.cells == 0 => {}
@@ -150,7 +150,12 @@ impl CsvReader {
                 self.end_row();
             }
         }
-        let (table, names) = Table::new(self.cells.finish())?;
+        let cells = self.cells.finish();
+        let (table, names) = if is_list {
+            (Table::of_items(cells), Vec::new())
+        } else {
+            Table::new(cells)?
+        };
         let mut notes = Vec::new();
         if !table.empty_rows().is_empty() {
             notes.push(Note::EmptyRows(table.empty_rows().clone()));

@@ -23,6 +23,8 @@ pub use survey::Survey;
 pub struct InputSpec {
     pub encoding: Option<Encoding>,
     pub separator: Option<u8>,
+    /// Every line is one item of a list, whatever signs are in it. The first one is an item too.
+    pub is_list: bool,
 }
 
 /// How a file is read, whether somebody said so or it was found out.
@@ -33,6 +35,16 @@ pub struct Layout {
     pub guessed: bool,
     /// `None` when every row is one value.
     pub separator: Option<u8>,
-    /// The first line is `sep=;`, which tells Excel the separator and is not data.
-    first_line_is_a_setting: bool,
+    first_line: FirstLine,
+}
+
+/// What the first line of a file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstLine {
+    /// The names of the columns.
+    Header,
+    /// `sep=;`, which tells Excel the separator and is not data.
+    Setting,
+    /// An item like all the others, because the person said that this is a list.
+    Item,
 }

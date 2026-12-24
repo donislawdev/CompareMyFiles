@@ -67,10 +67,8 @@ impl Explainer {
 
     /// What is reached with these reasons.
     pub fn found(&self, reasons: Reasons) -> Found {
-        let mut writing = ReasonSet::WRITING;
-        writing.add(Reason::Case, self.allowed.case);
-        let all = reasons.all();
-        (reasons, self.state(all.and(writing) == all))
+        let is_writing = reasons.is_only(self.allowed.ignored());
+        (reasons, self.state(is_writing))
     }
 
     /// The value simply is another one.

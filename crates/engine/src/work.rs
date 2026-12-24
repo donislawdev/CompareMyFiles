@@ -1,18 +1,13 @@
 //! A comparison from the settings to the result, in steps that can be stopped between.
 
 use compare_core::{
-    CompareSpec, Comparer, Differences, HabitSearch, KeyGuess, KeySearch, KeyValues, Ledger,
-    Matcher, Matches, Plan, PlanProblem, Planner, Question, Renamed, RenamedSearch, Side, Sides,
-    Step, Table, Unbalanced, Unclear,
+    ColumnPair, CompareSpec, Ledger, Matches, Plan, PlanProblem, Planner, Step, Table, Unbalanced,
 };
 
-use crate::File;
-
-/// One step is a few hundredths of a second, so a window answers in between.
-const ROWS_IN_STEP: usize = 100_000;
-const CELLS_IN_STEP: usize = 1_000_000;
-/// When not even one row in this many finds a partner, the key the person gave is doubtful.
-const FEW: usize = 10;
+use crate::comparing::{Comparing, Found};
+use crate::pairing::Pairing;
+use crate::task::{ROWS_IN_STEP, Task};
+use crate::{File, Outcome, Refusal, Stop};
 
 /// Two files that were read. They can be compared again with other settings.
 #[derive(Debug)]
@@ -25,244 +20,132 @@ pub struct Comparison {
 
 /// A comparison under way.
 pub struct Work {
+    task: Task,
     stage: Stage,
-    better_key: Option<KeyGuess>,
-    answered: Vec<Unclear>,
+}
+
+pub enum Progress {
+    More(Box<Work>),
+    Done(Box<Outcome>),
 }
 
 enum Stage {
     Planning(Box<Planner>),
-    Matching(Plan, Box<Matcher>),
-    /// Keys without a partner may be numbers or dates written in another way.
-    KeyValues(Plan, Matches, Box<KeyValues>),
-    MatchingByValue(Plan, Matches, Box<Matcher>),
-    /// Almost no row has a partner, so another key is looked for, only to tell the person.
-    Doubting(Plan, Matches, Box<KeySearch>),
-    Comparing(Plan, Matches, Box<Comparer>),
-    Renaming(Plan, Matches, Differences, Box<RenamedSearch>),
-    /// Before a question, the rest of the file is asked how it is written.
-    Habits(Plan, Matches, Box<HabitSearch>, Asked),
-}
-
-/// What to do again when a question is answered.
-enum Asked {
-    ByKey,
-    ByValues,
-}
-
-#[derive(Debug)]
-pub struct Outcome {
-    pub plan: Plan,
-    pub matches: Matches,
-    pub differences: Differences,
-    pub ledger: Ledger,
-    /// Columns with different names that look like one, with exact counts.
-    pub renamed: Vec<Renamed>,
-    /// A key that would do, when the one the person gave leads almost nowhere.
-    pub better_key: Option<KeyGuess>,
-    /// Columns that do not show how they are written and were read like the rest of the file.
-    /// Each of them is about one file.
-    pub answered: Vec<Unclear>,
-}
-
-impl Outcome {
-    /// Whether the files differ in anything. A column only one of them has is a difference.
-    #[must_use]
-    pub fn differs(&self) -> bool {
-        self.ledger.changed > 0
-            || self.ledger.files.iter().any(|file| file.alone > 0)
-            || self.plan.alone.iter().any(|columns| !columns.is_empty())
-    }
-}
-
-pub enum Progress {
-    More(Work),
-    Done(Outcome),
-}
-
-/// Why there is no result.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Stop {
-    /// Every reason why the settings do not fit the files.
-    Settings(Vec<PlanProblem>),
-    /// A mistake of this program.
-    Unbalanced(Unbalanced),
+    Pairing(Plan, Pairing),
+    Comparing(Plan, Comparing),
 }
 
 impl Comparison {
+    /// Two files with one column each are lists, unless the person named a column.
+    ///
     /// # Errors
     /// Every reason why these settings do not fit these files, as far as names can tell.
-    pub fn start(&self, spec: &CompareSpec) -> Result<Work, Vec<PlanProblem>> {
-        let planner = Planner::new(self.tables(), spec, self.identical)?;
-        Ok(Work {
-            stage: Stage::Planning(Box::new(planner)),
-            better_key: None,
-            answered: Vec::new(),
-        })
+    pub fn start(&self, spec: &CompareSpec) -> Result<Work, Refusal> {
+        let files = [&self.first.table, &self.second.table];
+        let names_a_column = !spec.key.is_empty() || !spec.same_columns.is_empty();
+        if let [Some((one, first)), Some((other, second))] = files.map(Table::as_list)
+            && !names_a_column
+        {
+            let tables = [one, other];
+            if spec.allowed.distance.is_some() || !spec.allowed.empty_words.is_empty() {
+                let problems = vec![PlanProblem::OnlyForTables];
+                return Err(Refusal { tables, problems });
+            }
+            let plan = Plan::of_lists(ColumnPair { first, second }, spec);
+            let task = Task::new(tables, self.identical);
+            let stage = Stage::pairing(&task, plan);
+            return Ok(Work { task, stage });
+        }
+        let tables = files.map(Clone::clone);
+        match Planner::new(files, spec, self.identical) {
+            Ok(planner) => Ok(Work {
+                task: Task::new(tables, self.identical),
+                stage: Stage::Planning(Box::new(planner)),
+            }),
+            Err(problems) => Err(Refusal { tables, problems }),
+        }
     }
+}
 
+impl Work {
     /// Does a piece of the work. The result comes with the last one.
     ///
     /// # Errors
     /// The reason why there will be no result.
-    pub fn step(&self, work: Work) -> Result<Progress, Stop> {
-        let tables = self.tables();
-        let (mut better_key, mut answered) = (work.better_key, work.answered);
-        let stage = match work.stage {
-            Stage::Planning(mut planner) => match planner.step(tables, ROWS_IN_STEP) {
-                Step::More => Stage::Planning(planner),
-                Step::Done => self.planned(planner.finish().map_err(Stop::Settings)?),
-            },
-            Stage::Matching(plan, mut matcher) => {
-                match matcher.step(self.sides(&plan), ROWS_IN_STEP) {
-                    Step::More => Stage::Matching(plan, matcher),
-                    Step::Done => self.matched_by_text(plan, matcher.finish()),
-                }
-            }
-            Stage::KeyValues(plan, matches, keys) => self.read_keys(plan, matches, keys),
-            Stage::MatchingByValue(plan, by_text, mut matcher) => {
-                match matcher.step(self.sides(&plan), ROWS_IN_STEP) {
-                    Step::More => Stage::MatchingByValue(plan, by_text, matcher),
-                    Step::Done => self.matched(plan, matcher.finish_or(by_text)),
-                }
-            }
-            Stage::Doubting(plan, matches, mut search) => match search.step(tables, ROWS_IN_STEP) {
-                Step::More => Stage::Doubting(plan, matches, search),
-                Step::Done => {
-                    better_key = search.finish().ok();
-                    self.comparing(plan, matches)
-                }
-            },
-            Stage::Comparing(plan, matches, comparer) => self.compare(plan, matches, comparer),
-            Stage::Renaming(plan, matches, differences, mut search) => {
-                if search.step(tables, &matches, CELLS_IN_STEP) == Step::Done {
-                    let ledger = Ledger::new(self.sides(&plan), &matches, &differences)
-                        .map_err(Stop::Unbalanced)?;
-                    return Ok(Progress::Done(Outcome {
-                        plan,
-                        matches,
-                        differences,
-                        ledger,
-                        renamed: search.finish(),
-                        better_key,
-                        answered,
-                    }));
-                }
-                Stage::Renaming(plan, matches, differences, search)
-            }
-            Stage::Habits(mut plan, matches, mut search, asked) => {
-                if search.step(tables, CELLS_IN_STEP) == Step::More {
-                    Stage::Habits(plan, matches, search, asked)
+    pub fn step(self) -> Result<Progress, Stop> {
+        let Self { mut task, stage } = self;
+        let stage = match stage {
+            Stage::Planning(mut planner) => {
+                if planner.step(task.both(), ROWS_IN_STEP) == Step::More {
+                    Stage::Planning(planner)
                 } else {
-                    let found = search.finish(&mut plan.notation).map_err(ask)?;
-                    answered.extend(found);
-                    match asked {
-                        Asked::ByKey => key_values(plan, matches),
-                        Asked::ByValues => self.comparing(plan, matches),
-                    }
+                    let plan = planner.finish().map_err(|all| task.refused(all))?;
+                    Stage::pairing(&task, plan)
                 }
             }
+            Stage::Pairing(mut plan, pairing) => match pairing.step(&mut task, &mut plan)? {
+                Pairing::Done(matches) => {
+                    let comparing = Comparing::new(&task, &plan, matches);
+                    Stage::Comparing(plan, comparing)
+                }
+                pairing => Stage::Pairing(plan, pairing),
+            },
+            Stage::Comparing(mut plan, comparing) => match comparing.step(&mut task, &mut plan)? {
+                Comparing::Done(found) => {
+                    let outcome = finish(task, plan, *found)?;
+                    return Ok(Progress::Done(Box::new(outcome)));
+                }
+                comparing => Stage::Comparing(plan, comparing),
+            },
         };
-        Ok(Progress::More(Work {
-            stage,
-            better_key,
-            answered,
-        }))
-    }
-
-    fn read_keys(&self, plan: Plan, matches: Matches, mut keys: Box<KeyValues>) -> Stage {
-        if keys.step(self.tables(), &matches, &plan.notation, ROWS_IN_STEP) == Step::More {
-            return Stage::KeyValues(plan, matches, keys);
-        }
-        match keys.finish() {
-            Ok(Some(ways)) => {
-                let matcher = Matcher::by_value(self.sides(&plan), ways);
-                Stage::MatchingByValue(plan, matches, Box::new(matcher))
-            }
-            Ok(None) => self.matched(plan, matches),
-            Err(questions) => self.habits(plan, matches, questions, Asked::ByKey),
-        }
-    }
-
-    fn compare(&self, plan: Plan, matches: Matches, mut comparer: Box<Comparer>) -> Stage {
-        if comparer.step(self.sides(&plan), &matches, CELLS_IN_STEP) == Step::More {
-            return Stage::Comparing(plan, matches, comparer);
-        }
-        match comparer.finish() {
-            Ok(differences) => {
-                let search = Box::new(RenamedSearch::new(self.tables(), &plan, &matches));
-                Stage::Renaming(plan, matches, differences, search)
-            }
-            Err(questions) => self.habits(plan, matches, questions, Asked::ByValues),
-        }
-    }
-
-    fn planned(&self, plan: Plan) -> Stage {
-        if self.identical {
-            return self.comparing(plan, Matches::identical(self.first.table.rows()));
-        }
-        let matcher = Box::new(Matcher::new(self.sides(&plan)));
-        Stage::Matching(plan, matcher)
-    }
-
-    fn matched_by_text(&self, plan: Plan, matches: Matches) -> Stage {
-        let has_none = |side| matches.alone(side).is_empty();
-        let is_done = Side::BOTH.into_iter().any(has_none) && !plan.notation.is_mixed();
-        if plan.notation.exact || self.identical || is_done {
-            return self.matched(plan, matches);
-        }
-        key_values(plan, matches)
-    }
-
-    fn habits(
-        &self,
-        plan: Plan,
-        matches: Matches,
-        questions: Vec<Question>,
-        asked: Asked,
-    ) -> Stage {
-        let search = Box::new(HabitSearch::new(self.tables(), questions));
-        Stage::Habits(plan, matches, search, asked)
-    }
-
-    fn matched(&self, plan: Plan, matches: Matches) -> Stage {
-        let tables = self.tables();
-        let [first, second] = tables.map(Table::rows);
-        let paired = first - matches.alone(Side::First).len();
-        if plan.key_is_chosen || paired >= first.min(second).div_ceil(FEW) {
-            return self.comparing(plan, matches);
-        }
-        let mut pairs = plan.key.clone();
-        pairs.extend(&plan.compared);
-        pairs.sort_unstable_by_key(|pair| pair.first);
-        let search = Box::new(KeySearch::new(tables, pairs.clone(), &pairs));
-        Stage::Doubting(plan, matches, search)
-    }
-
-    fn comparing(&self, plan: Plan, matches: Matches) -> Stage {
-        let comparer = Box::new(Comparer::new(self.sides(&plan)));
-        Stage::Comparing(plan, matches, comparer)
-    }
-
-    const fn tables(&self) -> [&Table; 2] {
-        [&self.first.table, &self.second.table]
-    }
-
-    const fn sides<'a>(&'a self, plan: &'a Plan) -> Sides<'a> {
-        Sides {
-            first: &self.first.table,
-            second: &self.second.table,
-            plan,
-        }
+        Ok(Progress::More(Box::new(Self { task, stage })))
     }
 }
 
-fn key_values(plan: Plan, matches: Matches) -> Stage {
-    let keys = Box::new(KeyValues::new(plan.key.clone()));
-    Stage::KeyValues(plan, matches, keys)
+impl Stage {
+    /// Files with the same bytes have the same rows in the same places. The items of such lists
+    /// still have to be counted.
+    fn pairing(task: &Task, plan: Plan) -> Self {
+        let pairing = if task.identical && !plan.is_list {
+            Pairing::Done(Matches::identical(task.tables[0].rows()))
+        } else {
+            Pairing::new(task, &plan)
+        };
+        Self::Pairing(plan, pairing)
+    }
 }
 
-fn ask(questions: Vec<Question>) -> Stop {
-    let unclear = questions.into_iter().map(|question| question.unclear);
-    Stop::Settings(unclear.map(PlanProblem::Unclear).collect())
+fn finish(task: Task, plan: Plan, found: Found) -> Result<Outcome, Stop> {
+    let Found {
+        matches,
+        differences,
+        items,
+        renamed,
+    } = found;
+    let ledger = Ledger::new(task.sides(&plan), &matches, &differences);
+    let ledger = ledger.map_err(Stop::Unbalanced)?;
+    let items = match items {
+        Some((items, rows)) => {
+            // Every row is an item or has nothing but spaces, and no row may get lost between.
+            let without_key = matches.without_key.map(|rows| rows as u64);
+            let all = [rows[0] + without_key[0], rows[1] + without_key[1]];
+            if ledger.files.map(|file| file.rows) != all {
+                return Err(Stop::Unbalanced(Unbalanced(ledger)));
+            }
+            Some(items)
+        }
+        None => None,
+    };
+    Ok(Outcome {
+        tables: task.tables,
+        plan,
+        matches,
+        differences,
+        ledger,
+        items,
+        renamed,
+        better_key: task.better_key,
+        near_keys: task.near_keys,
+        answered: task.answered,
+    })
 }
