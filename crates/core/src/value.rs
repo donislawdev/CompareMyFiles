@@ -49,23 +49,32 @@ pub enum Exact {
 }
 
 impl Value {
+    #[inline]
     pub fn read(cell: Cell) -> Option<Self> {
-        match cell.kind {
-            CellKind::Written | CellKind::Text | CellKind::Date => Self::read_text(cell.text),
-            CellKind::Number => WrittenNumber::of_sheet(cell.text).map(Self::Number),
-            CellKind::Logical | CellKind::Error | CellKind::Formula => None,
-        }
+        Self::read_text(cell.text, cell.kind)
     }
 
-    fn read_text(text: &str) -> Option<Self> {
+    /// Apart, because a whole cell goes through memory, and a text with its kind does not.
+    fn read_text(text: &str, kind: CellKind) -> Option<Self> {
+        if matches!(
+            kind,
+            CellKind::Logical | CellKind::Error | CellKind::Formula
+        ) {
+            return None;
+        }
         let text = visible(text);
         // Most texts end here, because they are words.
         let letters = text.bytes().filter(u8::is_ascii_alphabetic);
         if !has_digit(text) || letters.take(LETTERS + 1).count() > LETTERS {
             return None;
         }
-        let date = || WrittenDate::read(text).map(Self::Date);
-        WrittenNumber::read(text).map(Self::Number).or_else(date)
+        // The number is read in this one place, because then the compiler puts the whole reading of
+        // it here. With two of them a large table took 7 percent more time.
+        match WrittenNumber::read(text) {
+            Some(number) if kind == CellKind::Number => number.of_sheet().map(Self::Number),
+            Some(number) => Some(Self::Number(number)),
+            None => WrittenDate::read(text).map(Self::Date),
+        }
     }
 
     pub const fn kind(&self) -> ValueKind {

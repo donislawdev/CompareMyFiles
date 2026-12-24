@@ -61,15 +61,14 @@ impl WrittenNumber {
         })
     }
 
-    /// A number of a sheet. A program wrote it, always with a decimal point, so `1.234` cannot be
-    /// 1234 and it is the same number whichever way its column is written.
-    pub fn of_sheet(text: &str) -> Option<Self> {
-        let number = Self::read(text)?;
-        let power = number.powers[0]?;
+    /// The same number when it stands in a sheet. A program wrote it, always with a decimal point,
+    /// so `1.234` cannot be 1234 and it is one number whichever way its column is written.
+    pub fn of_sheet(self) -> Option<Self> {
+        let power = self.powers[0]?;
         Some(Self {
             powers: [Some(power); 2],
-            decimals: [number.decimals[0]; 2],
-            ..number
+            decimals: [self.decimals[0]; 2],
+            ..self
         })
     }
 

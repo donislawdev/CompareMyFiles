@@ -7,7 +7,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::{Cell, Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
+use crate::{Cell, CellKind, Cells, Column, ColumnPair, Lines, Note, ReadProblem, Side};
 
 /// Rows of values, most often under a header, or the items of a list. Taking the same cells for
 /// a list does not copy them and does not read the file again.
@@ -118,8 +118,13 @@ impl Table {
 
     /// The text together with what the file says about it.
     #[must_use]
+    #[inline]
     pub fn cell(&self, column: usize, row: usize) -> Cell<'_> {
         self.cells.columns()[column].cell(row + self.header_rows)
+    }
+
+    pub(crate) fn kind(&self, column: usize, row: usize) -> CellKind {
+        self.cells.columns()[column].kind(row + self.header_rows)
     }
 
     /// Whether it comes from a sheet, which says what its cells hold.
@@ -156,6 +161,13 @@ impl<'a> PairedColumn<'a> {
         self.tables.iter().all(|table| table.is_sheet())
     }
 
+    /// The cell when its text is already known.
+    pub fn with_kind(self, side: Side, row: usize, text: &'a str) -> Cell<'a> {
+        let kind = self.tables[side.index()].kind(self.pair.of(side), row);
+        Cell { text, kind }
+    }
+
+    #[inline]
     pub fn cell(self, side: Side, row: usize) -> Cell<'a> {
         self.tables[side.index()].cell(self.pair.of(side), row)
     }

@@ -36,11 +36,16 @@ impl Column {
     }
 
     #[must_use]
+    #[inline]
     pub fn cell(&self, row: usize) -> Cell<'_> {
         Cell {
             text: self.text(row),
-            kind: self.kinds.get(row).copied().unwrap_or_default(),
+            kind: self.kind(row),
         }
+    }
+
+    pub(crate) fn kind(&self, row: usize) -> CellKind {
+        self.kinds.get(row).copied().unwrap_or_default()
     }
 
     #[must_use]

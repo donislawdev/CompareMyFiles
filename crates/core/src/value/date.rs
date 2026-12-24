@@ -35,7 +35,9 @@ impl WrittenDate {
     pub fn read(text: &str) -> Option<Self> {
         let mut rest = Rest(text.as_bytes());
         let Some(days) = read_days(&mut rest) else {
-            let time = read_time_alone(text)?;
+            // Every text that is no number and no date comes here, and almost none is a time.
+            let is_time = text.bytes().take(HOURS + 1).any(|sign| sign == b':');
+            let time = is_time.then(|| read_time_alone(text)).flatten()?;
             return Some(Self {
                 moments: [Some(time); 2],
             });
@@ -128,6 +130,7 @@ fn day(year: u32, month: u32, day: u32) -> Option<i64> {
 }
 
 /// A time without a day. A zone needs a day, because it can change the day.
+#[cold]
 fn read_time_alone(text: &str) -> Option<Moment> {
     let mut rest = Rest(text.as_bytes());
     let time = read_time(&mut rest).or_else(|| {

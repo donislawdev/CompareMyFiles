@@ -216,8 +216,8 @@ impl Comparer {
                 continue;
             }
             let cells = [
-                column.cell(Side::First, row),
-                column.cell(Side::Second, partner),
+                column.with_kind(Side::First, row, first),
+                column.with_kind(Side::Second, partner, second),
             ];
             if first == second {
                 if let Some(found) = self.explainer.one_text(cells) {
