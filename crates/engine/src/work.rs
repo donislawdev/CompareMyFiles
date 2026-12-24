@@ -1,7 +1,8 @@
 //! A comparison from the settings to the result, in steps that can be stopped between.
 
 use compare_core::{
-    ColumnPair, CompareSpec, Ledger, Matches, Plan, PlanProblem, Planner, Step, Table, Unbalanced,
+    ColumnPair, CompareSpec, Ledger, Matches, Plan, PlanProblem, Planner, RowsBy, Step, Table,
+    Unbalanced,
 };
 
 use crate::comparing::{Comparing, Found};
@@ -36,15 +37,16 @@ enum Stage {
 }
 
 impl Comparison {
-    /// Two files with one column each are lists, unless the person named a column.
+    /// Two files with one column each are lists, unless the person said how to match the rows of
+    /// two tables.
     ///
     /// # Errors
     /// Every reason why these settings do not fit these files, as far as names can tell.
     pub fn start(&self, spec: &CompareSpec) -> Result<Work, Refusal> {
         let files = [&self.first.table, &self.second.table];
-        let names_a_column = !spec.key.is_empty() || !spec.same_columns.is_empty();
+        let are_tables = spec.rows != RowsBy::default() || !spec.same_columns.is_empty();
         if let [Some((one, first)), Some((other, second))] = files.map(Table::as_list)
-            && !names_a_column
+            && !are_tables
         {
             let tables = [one, other];
             if spec.allowed.distance.is_some() || !spec.allowed.empty_words.is_empty() {
@@ -106,7 +108,7 @@ impl Stage {
     /// Files with the same bytes have the same rows in the same places. The items of such lists
     /// still have to be counted.
     fn pairing(task: &Task, plan: Plan) -> Self {
-        let pairing = if task.identical && !plan.is_list {
+        let pairing = if task.identical && !plan.is_list() {
             Pairing::Done(Matches::identical(task.tables[0].rows()))
         } else {
             Pairing::new(task, &plan)

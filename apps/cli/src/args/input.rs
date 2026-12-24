@@ -1,13 +1,13 @@
 //! What the person says about how the files are written, and about what counts as the same.
 
 use compare_engine::{
-    Allowed, CompareSpec, DateOrder, DecimalSign, Distance, Encoding, InputSpec, Notation,
+    Allowed, CompareSpec, DateOrder, DecimalSign, Distance, Encoding, InputSpec, Notation, RowsBy,
     can_separate,
 };
 
 use super::{
-    DATES, DECIMAL, EMPTY, IGNORE_CASE, IGNORE_ZEROS, ITEMS, KEY, Mistake, SAME_COLUMN, SEPARATOR,
-    TOLERANCE,
+    DATES, DECIMAL, EMPTY, IGNORE_CASE, IGNORE_ZEROS, IN_ORDER, ITEMS, KEY, Mistake, SAME_COLUMN,
+    SEPARATOR, TOLERANCE,
 };
 
 /// Signs that are hard to type, or that a terminal takes for itself.
@@ -131,7 +131,8 @@ pub fn not_with_exact(spec: &CompareSpec) -> Vec<Mistake> {
 pub fn not_with_list(spec: &CompareSpec, inputs: &[InputSpec; 2]) -> Vec<Mistake> {
     let is_list = inputs.iter().any(|input| input.is_list);
     let given = [
-        (KEY, !spec.key.is_empty()),
+        (KEY, !spec.rows.key().is_empty()),
+        (IN_ORDER, spec.rows == RowsBy::Order),
         (SAME_COLUMN, !spec.same_columns.is_empty()),
         (TOLERANCE, spec.allowed.distance.is_some()),
         (EMPTY, !spec.allowed.empty_words.is_empty()),

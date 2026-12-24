@@ -8,7 +8,7 @@ use super::{count, example, rows, why};
 const SHOWN: usize = 5;
 
 pub fn near_keys(outcome: &Outcome) -> Vec<String> {
-    let is_list = outcome.plan.is_list;
+    let is_list = outcome.plan.is_list();
     let all = &outcome.near_keys;
     if all.is_empty() {
         return Vec::new();

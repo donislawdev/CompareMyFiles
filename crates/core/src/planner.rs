@@ -4,8 +4,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 
-use crate::plan::Columns;
-use crate::{ColumnPair, CompareSpec, KeyGuess, KeySearch, Plan, PlanProblem, Side, Step, Table};
+use crate::columns::Columns;
+use crate::plan::{MatchedBy, Plan};
+use crate::spec::{CompareSpec, RowsBy};
+use crate::{ColumnPair, KeyGuess, KeySearch, PlanProblem, Side, Step, Table};
 
 /// Columns with different names that are tried together as the key. There can be a million such
 /// pairs, so in a long table fewer are tried. The first columns go first.
@@ -20,6 +22,8 @@ pub struct Planner {
 enum Stage {
     /// The person gave the key, or the files are identical and need none.
     Given,
+    /// The rows are matched by their order, so there is no key to look for.
+    InOrder,
     Chosen(ColumnPair),
     /// Looking for the key among the columns both files have.
     Search(KeySearch),
@@ -40,7 +44,9 @@ impl Planner {
         identical: bool,
     ) -> Result<Self, Vec<PlanProblem>> {
         let columns = Columns::new(tables, spec)?;
-        let stage = if identical || !columns.key.is_empty() {
+        let stage = if spec.rows == RowsBy::Order {
+            Stage::InOrder
+        } else if identical || !columns.key.is_empty() {
             Stage::Given
         } else {
             let candidates = columns.pairs.clone();
@@ -80,10 +86,11 @@ impl Planner {
     pub fn finish(self) -> Result<Plan, Vec<PlanProblem>> {
         let given = self.columns.key.clone();
         match self.stage {
-            Stage::Chosen(key) => Ok(self.columns.into_plan(vec![key], true)),
+            Stage::Chosen(key) => Ok(self.columns.into_plan(vec![key], MatchedBy::ChosenKey)),
+            Stage::InOrder => Ok(self.columns.into_plan(given, MatchedBy::Order)),
             Stage::Nothing { best, renamed } => Err(vec![PlanProblem::NoKey { best, renamed }]),
             Stage::Given | Stage::Search(_) | Stage::OtherNames(..) => {
-                Ok(self.columns.into_plan(given, false))
+                Ok(self.columns.into_plan(given, MatchedBy::GivenKey))
             }
         }
     }

@@ -12,9 +12,9 @@ mod work;
 
 pub use compare_core::{
     Allowed, Cause, ColumnPair, CompareSpec, Count, DateOrder, DecimalSign, Detail, Distance,
-    Items, KeyGuess, Kind, Ledger, Lines, Matches, NearKey, Notation, Note, Plan, PlanProblem,
-    ReadProblem, Reason, Reasons, Renamed, Repeated, RowState, Side, Step, Table, Unbalanced,
-    Unclear, ValueKind, is_hidden, is_same_name,
+    InOrder, Items, KeyGuess, Kind, Ledger, Lines, MatchedBy, Matches, NearKey, Notation, Note,
+    Plan, PlanProblem, ReadProblem, Reason, Reasons, Renamed, Repeated, RowState, RowsBy, Side,
+    Step, Table, Unbalanced, Unclear, ValueKind, is_hidden, is_same_name,
 };
 pub use compare_formats::{Encoding, InputSpec, Layout, can_separate};
 use compare_formats::{Reader, Survey};

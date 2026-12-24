@@ -1,7 +1,7 @@
 //! Keys that are the same although they are written in two ways, and keys that repeat.
 
 use compare_engine::{
-    Allowed, CompareSpec, Notation, Outcome, PlanProblem, RowState, Unclear, ValueKind,
+    Allowed, CompareSpec, Notation, Outcome, PlanProblem, RowState, RowsBy, Unclear, ValueKind,
 };
 use proptest::prelude::*;
 
@@ -16,7 +16,7 @@ fn partners(
     notation: Notation,
 ) -> Result<Vec<Option<usize>>, Vec<PlanProblem>> {
     let spec = CompareSpec {
-        key: vec!["k".to_owned()],
+        rows: RowsBy::Key(vec!["k".to_owned()]),
         notation,
         ..CompareSpec::default()
     };
@@ -234,7 +234,7 @@ fn try_compare(
     notation: Notation,
 ) -> Result<Outcome, Vec<PlanProblem>> {
     let spec = CompareSpec {
-        key: vec!["k".to_owned()],
+        rows: RowsBy::Key(vec!["k".to_owned()]),
         allowed,
         notation,
         ..CompareSpec::default()

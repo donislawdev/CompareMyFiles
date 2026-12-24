@@ -76,7 +76,7 @@ fn compare(task: &Task, plan: &Plan, matches: Matches, mut comparer: Box<Compare
         return Comparing::Values(matches, comparer);
     }
     match comparer.finish() {
-        Ok(differences) if plan.is_list => {
+        Ok(differences) if plan.is_list() => {
             let count = Box::new(ItemCount::new(&matches));
             Comparing::Counting(matches, differences, count)
         }

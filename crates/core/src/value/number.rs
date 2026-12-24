@@ -65,6 +65,21 @@ impl WrittenNumber {
         self.powers[notation].is_some()
     }
 
+    /// The number without the digits that are only noise. For almost all numbers that are the
+    /// same it is one number, also when only one of them has the noise.
+    pub fn without_noise(&self, notation: usize) -> Option<Number> {
+        let exact = self.exact(notation)?;
+        let rounded = self.digits.rounded(exact.power);
+        Some(match rounded {
+            Some((digits, power)) => Number {
+                digits,
+                power,
+                ..exact
+            },
+            None => exact,
+        })
+    }
+
     pub fn exact(&self, notation: usize) -> Option<Number> {
         let power = self.powers[notation].filter(|_| !self.digits.cut)?;
         Some(Number {
@@ -114,6 +129,11 @@ impl WrittenNumber {
 }
 
 impl Number {
+    /// Its digits wherever the decimal sign stands, and whether it is below zero.
+    pub const fn signed_digits(self) -> (bool, u128) {
+        (self.negative, self.digits)
+    }
+
     /// Half of the last decimal, so 0.005 for two of them.
     pub const fn half_of(decimals: i64) -> Self {
         Self {

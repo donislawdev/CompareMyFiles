@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use compare_engine::{
-    Allowed, CompareSpec, Distance, InputSpec, Items, Notation, Outcome, PlanProblem, Side,
+    Allowed, CompareSpec, Distance, InputSpec, Items, Notation, Outcome, PlanProblem, RowsBy, Side,
 };
 use proptest::prelude::*;
 
@@ -144,11 +144,11 @@ fn any_sign_can_be_in_an_item() {
 fn a_named_column_makes_a_table_of_one_column() {
     let files = both([b"Id\n1\n2\n", b"Id\n2\n3\n"], InputSpec::default());
     let key = CompareSpec {
-        key: vec!["Id".to_owned()],
+        rows: RowsBy::Key(vec!["Id".to_owned()]),
         ..CompareSpec::default()
     };
     let table = finish(&files, &key).expect("a result");
-    assert!(table.items.is_none() && !table.plan.is_list);
+    assert!(table.items.is_none() && !table.plan.is_list());
     assert_eq!(table.ledger.files.map(|file| file.rows), [2, 2]);
     let distance = Distance::read("1");
     let tolerance = CompareSpec {

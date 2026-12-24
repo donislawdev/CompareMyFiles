@@ -37,6 +37,10 @@ files.
 - `--key` is not needed any more. The program finds the column that says which rows belong together, tells
   you which one it chose and how to set it for good. When no column is good enough it asks you, and does
   not compare the wrong rows.
+- Tables in which no column tells the rows apart, such as a bank statement, can be compared too. Add
+  `--in-order`, and rows are matched by the order they stand in. One row more or one row less does not
+  spoil the rest, also when it changes the balance in every row below. The result says how many rows only
+  moved to another place, and when it is not sure which rows belong together.
 - When a column has another name in the second file, such as `Price` and `Cost`, the program notices that
   the values are the same and says in how many rows. `--same-column Price Cost` compares the two.
 - A key that leads almost nowhere is called out, with a better one if there is one.

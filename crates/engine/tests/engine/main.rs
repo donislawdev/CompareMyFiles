@@ -3,6 +3,7 @@
 mod any_values;
 mod contract;
 mod files;
+mod in_order;
 mod keys;
 mod lists;
 mod plan;

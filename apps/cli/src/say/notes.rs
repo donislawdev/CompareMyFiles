@@ -1,8 +1,9 @@
 //! What was unusual about the files, below the result.
 
-use compare_engine::{Comparison, Layout, Lines, Note, Outcome, Side};
+use compare_engine::{Comparison, InOrder, Layout, Lines, Note, Outcome, Side};
 
-use super::{command, count, names_of, partnered, sign, visible};
+use super::{command, count, names_of, partnered, rows, sign, visible};
+use crate::args::KEY;
 
 pub fn line(text: &mut String, line: &str) {
     text.push_str(line);
@@ -49,6 +50,7 @@ fn all_notes(
             command::key(name)
         ));
     }
+    all.extend(outcome.matches.in_order.iter().flat_map(in_order));
     for (i, file) in [&comparison.first, &comparison.second]
         .into_iter()
         .enumerate()
@@ -56,7 +58,7 @@ fn all_notes(
         let answered = super::unclear::answered(outcome, Side::BOTH[i]);
         all.extend(answered.iter().map(|note| format!("{}: {note}", names[i])));
         let mut add = |note: String| all.push(format!("{}: {note}.", names[i]));
-        let is_list = outcome.plan.is_list;
+        let is_list = outcome.plan.is_list();
         layout(&file.layout, is_list).into_iter().for_each(&mut add);
         // A list has no header, so no row of it is shorter or longer than one.
         let is_about_it = |note: &&Note| !is_list || !matches!(note, Note::UnevenRows { .. });
@@ -91,6 +93,31 @@ fn all_notes(
         }
     }
     all
+}
+
+/// What the person should know before trusting rows that were matched by their order.
+fn in_order(found: &InOrder) -> impl Iterator<Item = String> {
+    let by_place = if found.by_place == 1 {
+        "1 changed row has less than half of its values the same. It was matched only because it \
+         stands in the same place in both files."
+            .to_owned()
+    } else {
+        format!(
+            "{} changed rows have less than half of their values the same. They were matched only \
+             because they stand in the same place in both files.",
+            found.by_place
+        )
+    };
+    let [first, second] = found.untried.map(rows);
+    let untried = format!(
+        "{first} of the first file and {second} of the second one differ so much that not every \
+         way to match them was tried, so there may be a better one. If a column, or a few of them \
+         together, tells the rows apart, use {KEY}."
+    );
+    let is_untried = found.untried != [0; 2];
+    let all = [(found.by_place > 0, by_place), (is_untried, untried)];
+    all.into_iter()
+        .filter_map(|(is_there, note)| is_there.then_some(note))
 }
 
 /// How the file was read, when it is not the plain way: UTF-8 with commas.
@@ -182,5 +209,33 @@ fn note(note: &Note) -> String {
             self::count(*count as u64, "name is", "names are"),
             visible(first)
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_that_are_not_sure_are_said_in_their_number() {
+        let said = |by_place, untried| {
+            let found = InOrder {
+                by_place,
+                untried,
+                moved: 0,
+            };
+            in_order(&found).collect::<Vec<_>>()
+        };
+        assert_eq!(said(0, [0; 2]), Vec::<String>::new());
+        let [one] = &said(1, [0; 2])[..] else {
+            panic!("one note")
+        };
+        assert!(one.starts_with("1 changed row has less than half of its values"));
+        let [many, untried] = &said(2, [1, 30])[..] else {
+            panic!("two notes")
+        };
+        assert!(many.starts_with("2 changed rows have less than half of their values"));
+        let start = "1 row of the first file and 30 rows of the second one differ so much";
+        assert!(untried.starts_with(start), "{untried}");
     }
 }
