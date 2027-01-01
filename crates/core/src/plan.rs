@@ -4,7 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::reason::ReasonSet;
-use crate::{Allowed, ColumnPair, CompareSpec, Notation, Side, Table};
+use crate::{Allowed, Cell, ColumnPair, CompareSpec, Notation, Side, Table};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -61,17 +61,30 @@ impl<'a> Sides<'a> {
         columns: &'a [ColumnPair],
         side: Side,
         row: usize,
-    ) -> impl Iterator<Item = &'a str> {
+    ) -> impl Iterator<Item = Cell<'a>> {
         let table = self.table(side);
         columns
             .iter()
             .map(move |pair| table.cell(pair.of(side), row))
     }
 
+    /// The same without what the file says about the cells.
+    pub(crate) fn texts(
+        self,
+        columns: &'a [ColumnPair],
+        side: Side,
+        row: usize,
+    ) -> impl Iterator<Item = &'a str> {
+        let table = self.table(side);
+        columns
+            .iter()
+            .map(move |pair| table.text(pair.of(side), row))
+    }
+
     /// Whether nothing in this row says where it belongs.
     pub(crate) fn has_no_key(self, (side, row): Place) -> bool {
-        let mut cells = self.cells(&self.plan.key, side, row);
-        cells.all(|cell| cell.trim().is_empty())
+        let mut texts = self.texts(&self.plan.key, side, row);
+        texts.all(|text| text.trim().is_empty())
     }
 }
 

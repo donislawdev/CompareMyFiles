@@ -97,7 +97,7 @@ fn files_from_two_programs_are_compared_by_value() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/files/values");
     for (first, second, expected) in FILES {
         let bytes = [first, second].map(|name| fs::read(folder.join(name)).expect(name));
-        let files = both([&bytes[0], &bytes[1]], InputSpec::default());
+        let files = both([&bytes[0], &bytes[1]], &InputSpec::default());
         let outcome = finish(&files, &CompareSpec::default()).expect(first);
         let rows = 0..files.first.table.rows();
         let found: String = rows.map(|row| sign(outcome.differences.of(row))).collect();

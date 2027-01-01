@@ -2,6 +2,7 @@
 //! person is told what looks wrong and how to say it.
 
 use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use crate::value::Value;
 use crate::{Cells, Column, Note};
@@ -31,7 +32,7 @@ pub fn row_below_title(cells: &Cells) -> Option<usize> {
     let columns = || used(cells);
     let all = columns().count();
     let is_most = |row: usize| {
-        let filled = columns().filter(|column| !column.cell(row).trim().is_empty());
+        let filled = columns().filter(|column| !column.text(row).trim().is_empty());
         filled.count() * 2 > all
     };
     if all < 2 || is_most(0) {
@@ -47,11 +48,16 @@ fn data_in_header(cells: &Cells) -> Option<&str> {
     if cells.rows() == 0 || used(cells).nth(1).is_none() {
         return None;
     }
-    let first = || used(cells).map(|column| column.cell(0));
-    let values = || first().filter_map(|text| Some((text, Value::read(text)?)));
-    let dates = values().filter(|(_, value)| matches!(value, Value::Date(_)));
+    let first = || used(cells).map(|column| column.text(0));
+    let named = used(cells).map(|column| column.cell(0));
+    let values: Vec<(&str, Value)> = named
+        .filter_map(|cell| Some((cell.text, Value::read(cell)?)))
+        .collect();
+    let dates = values
+        .iter()
+        .filter(|(_, value)| matches!(value, Value::Date(_)));
     let is_single_date = dates.take(2).count() == 1;
-    let sure = values().find(|(text, value)| match value {
+    let sure = values.iter().find(|(text, value)| match value {
         Value::Date(_) => is_single_date,
         Value::Number(_) => !is_short(text) && !is_month(text),
     });
@@ -60,7 +66,7 @@ fn data_in_header(cells: &Cells) -> Option<&str> {
         let is_only_numbers = first().all(|text| text.trim().is_empty() || is_short(text));
         (is_short(text) && !is_year(text) && !is_only_numbers).then_some(text)
     };
-    sure.map(|(text, _)| text).or_else(start)
+    sure.map(|(text, _)| *text).or_else(start)
 }
 
 fn used(cells: &Cells) -> impl Iterator<Item = &Column> {

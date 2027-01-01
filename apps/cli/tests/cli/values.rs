@@ -44,7 +44,7 @@ What changed
   'Price' in 1 row: another value, such as '7,10 PLN' and '7.20'
 
 Only written differently
-  'Sold' in 3 rows: the same date written in another way, such as '03.04.2026' and '2026-04-03'
+  'Sold' in 3 rows: the same date or time written in another way, such as '03.04.2026' and '2026-04-03'
   'Price' in 2 rows: the same number written in another way, such as '1 234,50 PLN' and '1,234.50'
 
 A row can have more than one cause, so these numbers can add up to more than the ones above.

@@ -94,7 +94,7 @@ impl ItemCount {
         }
         let mut texts = Side::BOTH.into_iter().flat_map(|side| {
             let rows = groups.rows(group, side);
-            rows.flat_map(move |row| sides.cells(&sides.plan.key, side, row as usize))
+            rows.flat_map(move |row| sides.texts(&sides.plan.key, side, row as usize))
         });
         let first = texts.next();
         self.items.repeated.push(Repeated {

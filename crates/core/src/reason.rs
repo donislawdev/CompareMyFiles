@@ -20,7 +20,12 @@ pub enum Reason {
     /// Another quotation mark, apostrophe or dash.
     Typography,
     Number,
+    /// The same date, time or both.
     Date,
+    /// `TRUE` of a sheet and the word for it in another language or with small letters.
+    Logical,
+    /// A number, a date or a logical value that is a text in the other sheet.
+    StoredAsText,
     /// Numbers no further apart than the person allows.
     Tolerance,
     // From here on the value is another one.
@@ -52,7 +57,7 @@ pub enum Reason {
 }
 
 impl Reason {
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 25] = [
         Self::EdgeSpace,
         Self::DoubleSpace,
         Self::SpecialSpace,
@@ -62,6 +67,8 @@ impl Reason {
         Self::Typography,
         Self::Number,
         Self::Date,
+        Self::Logical,
+        Self::StoredAsText,
         Self::Tolerance,
         Self::Case,
         Self::EmptyWord,

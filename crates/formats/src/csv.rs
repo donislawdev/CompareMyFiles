@@ -5,10 +5,10 @@
 //! reads such a mark to the end of the file, both silently. In the tests it is the second
 //! opinion about everything else.
 
-use compare_core::{Cells, CellsBuilder, Lines, Note, ReadProblem, Table, doubt};
+use compare_core::{Cells, CellsBuilder, Lines, Note, ReadProblem, Table};
 use memchr::{memchr, memchr2, memchr2_iter, memchr3};
 
-use crate::{Header, Layout};
+use crate::table::{Rules, table};
 
 const QUOTE: u8 = b'"';
 
@@ -145,7 +145,7 @@ impl CsvReader {
         Ok(())
     }
 
-    pub fn finish(mut self, layout: &Layout) -> Result<(Table, Vec<Note>), ReadProblem> {
+    pub fn finish(mut self, rules: Rules) -> Result<(Table, Vec<Note>), ReadProblem> {
         match self.place {
             Place::Quoted { opened } => return Err(ReadProblem::UnclosedQuote { line: opened }),
             Place::Start if self.row.cells == 0 => {}
@@ -157,10 +157,7 @@ impl CsvReader {
         }
         let cells = self.cells.finish();
         let mut notes = Vec::new();
-        let (table, names) = table(cells, layout, &mut notes)?;
-        if !table.empty_rows().is_empty() {
-            notes.push(Note::EmptyRows(table.empty_rows().clone()));
-        }
+        let (table, names) = table(cells, rules, &mut notes)?;
         if !self.after_quote.is_empty() {
             notes.push(Note::TextAfterQuote(self.after_quote));
         }
@@ -272,32 +269,6 @@ impl CsvReader {
             self.uneven.shorter += u64::from(shorter);
             self.uneven.longer += u64::from(longer);
             self.uneven.lines.add(row.line);
-        }
-    }
-}
-
-/// The table with the notes about its names. What is doubtful about its first row goes to `doubts`.
-fn table(
-    cells: Cells,
-    layout: &Layout,
-    doubts: &mut Vec<Note>,
-) -> Result<(Table, Vec<Note>), ReadProblem> {
-    if layout.is_list {
-        return Ok((Table::of_items(cells), Vec::new()));
-    }
-    match layout.header {
-        Header::Absent => Table::without_header(cells),
-        Header::First => {
-            let below = layout.table_below.map(|line| Note::TitleAbove { line });
-            doubts.extend(below.or_else(|| doubt(&cells)));
-            Table::new(cells)
-        }
-        Header::In(line) => {
-            let next = (cells.rows() > 0).then(|| cells.line(0));
-            if next != Some(line) {
-                return Err(ReadProblem::NoHeader { line, next });
-            }
-            Table::new(cells)
         }
     }
 }

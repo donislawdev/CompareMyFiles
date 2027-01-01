@@ -7,5 +7,10 @@ mod interrupt;
 mod lists;
 mod plan;
 mod program;
+mod sheets;
 mod support;
 mod values;
+
+/// How the tests of the engine make a workbook.
+#[path = "../../../../crates/engine/tests/engine/workbook.rs"]
+mod workbook;

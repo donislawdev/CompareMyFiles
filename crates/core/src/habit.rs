@@ -74,8 +74,8 @@ impl HabitSearch {
         let table = tables[current.side.index()];
         let until = table.rows().min(current.row.saturating_add(cells));
         for row in current.row..until {
-            let text = table.cell(current.column, row);
-            current.profile.add(text, Value::read(text));
+            let cell = table.cell(current.column, row);
+            current.profile.add(cell, Value::read(cell));
             if current.profile.is_text() {
                 return Step::More;
             }

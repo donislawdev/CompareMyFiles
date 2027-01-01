@@ -1,6 +1,6 @@
 //! The result for two lists.
 
-use compare_engine::{Comparison, Items, Outcome, Repeated, Side};
+use compare_engine::{Comparison, Items, Outcome, Repeated, Side, Table};
 
 use super::causes::causes;
 use super::near::near_keys;
@@ -19,9 +19,11 @@ pub fn lists(
     one_file: bool,
 ) -> String {
     let [first, second] = Side::BOTH.map(|side| size(outcome, items, side));
+    let are_sheets = outcome.tables.iter().all(Table::is_sheet);
+    let word = if are_sheets { "row" } else { "line" };
     let mut text = format!(
         "{} ({first})  {} ({second})\n\
-         Compared as lists: every line is one item, also the first one, and the order does not \
+         Compared as lists: every {word} is one item, also the first one, and the order does not \
          matter.\n\n\
          {} only in the first list   {} only in the second list   {} in both lists\n",
         names[0],
@@ -135,7 +137,7 @@ fn text_of(outcome: &Outcome, rows: [Option<u32>; 2]) -> &str {
     on_a_list.map_or("", |(side, row)| {
         let table = &outcome.tables[side.index()];
         let column = outcome.plan.key.first();
-        column.map_or("", |pair| table.cell(pair.of(side), row as usize))
+        column.map_or("", |pair| table.text(pair.of(side), row as usize))
     })
 }
 

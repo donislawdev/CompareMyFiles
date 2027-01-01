@@ -8,7 +8,7 @@ use compare_engine::{
 };
 use proptest::prelude::*;
 
-use crate::support::{self, pair, read_bytes};
+use crate::support::{self, pair, read_bytes, text_form};
 
 /// How a person would see the file: names, rows and what was unusual.
 fn shown(file: &File) -> (Vec<String>, Vec<Vec<String>>) {
@@ -17,7 +17,7 @@ fn shown(file: &File) -> (Vec<String>, Vec<Vec<String>>) {
     let row = |r| {
         columns
             .clone()
-            .map(|c| table.cell(c, r).to_owned())
+            .map(|c| table.text(c, r).to_owned())
             .collect()
     };
     (table.names().to_vec(), (0..table.rows()).map(row).collect())
@@ -92,9 +92,9 @@ fn a_person_can_say_how_a_file_is_saved() {
         separator: Some(b':'),
         ..InputSpec::default()
     };
-    let file = read_bytes(b"a:b\n\xB1,\xA1:2\n", spec, 3).expect("a table");
-    assert_eq!(file.table.cell(0, 0), "\u{105},\u{104}");
-    assert_eq!(file.layout.encoding.name(), "ISO-8859-2");
+    let file = read_bytes(b"a:b\n\xB1,\xA1:2\n", &spec, 3).expect("a table");
+    assert_eq!(file.table.text(0, 0), "\u{105},\u{104}");
+    assert_eq!(text_form(&file).encoding.name(), "ISO-8859-2");
 }
 
 #[test]
@@ -111,7 +111,8 @@ fn a_file_is_recognised_however_it_was_saved() {
     let row = |i: usize| format!("{i};{} {i};{i},50\r\n", words[i % words.len()]);
     let rows: String = (1..60).map(row).collect();
     let text = format!("Id;Name;Price\r\n{rows}");
-    let expected = shown(&read_bytes(text.as_bytes(), InputSpec::default(), 999).expect("a table"));
+    let expected =
+        shown(&read_bytes(text.as_bytes(), &InputSpec::default(), 999).expect("a table"));
     assert_eq!((expected.0.len(), expected.1.len()), (3, 59));
     for (encoding, name) in [
         ("utf-8", "UTF-8"),
@@ -121,9 +122,10 @@ fn a_file_is_recognised_however_it_was_saved() {
     ] {
         for size in [1, 7, 4096] {
             let bytes = saved(&text, encoding);
-            let file = read_bytes(&bytes, InputSpec::default(), size).expect("a table");
-            assert_eq!(file.layout.encoding.name(), name);
-            assert_eq!(file.layout.separator, Some(b';'));
+            let file = read_bytes(&bytes, &InputSpec::default(), size).expect("a table");
+            let form = text_form(&file);
+            assert_eq!(form.encoding.name(), name);
+            assert_eq!(form.separator, Some(b';'));
             assert_eq!(shown(&file), expected, "{encoding} in pieces of {size}");
             assert_eq!(file.notes, []);
         }
@@ -134,26 +136,26 @@ fn a_file_is_recognised_however_it_was_saved() {
 fn a_few_damaged_letters_do_not_change_the_encoding() {
     let mut bytes = saved(&"\u{105},b\n".repeat(40), "utf-8");
     bytes.extend_from_slice(b"\xB3,x\ny,z\xC5");
-    let file = read_bytes(&bytes, InputSpec::default(), 10).expect("a table");
-    assert!(file.layout.encoding.is_utf_8());
+    let file = read_bytes(&bytes, &InputSpec::default(), 10).expect("a table");
+    assert!(text_form(&file).encoding.is_utf_8());
     let Some(Note::UnreadableCharacters(lines)) = file.notes.first() else {
         panic!("{:?}", file.notes);
     };
     assert_eq!((lines.count, &lines.first[..]), (2, &[41, 42][..]));
-    assert_eq!(file.table.cell(0, 39), "\u{FFFD}");
+    assert_eq!(file.table.text(0, 39), "\u{FFFD}");
 }
 
 #[test]
 fn what_is_not_a_table_in_a_text_is_refused() {
     for (bytes, kind) in [
-        (&b"PK\x03\x04rest"[..], Kind::Packed),
-        (b"%PDF-1.7", Kind::Pdf),
+        (&b"%PDF-1.7"[..], Kind::Pdf),
+        (b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1rest", Kind::OldExcel),
         (b"\r\n <HTML><table>", Kind::Markup),
         (b"\x89PNG\r\n\x1A\n\0\0\0\x0DIHDR", Kind::NotText),
         (&[0; 5000], Kind::NotText),
     ] {
         for size in [1, 5000] {
-            let answer = read_bytes(bytes, InputSpec::default(), size).err();
+            let answer = read_bytes(bytes, &InputSpec::default(), size).err();
             assert_eq!(answer, Some(ReadProblem::Unsupported(kind)));
         }
     }
@@ -235,7 +237,7 @@ proptest! {
             // Without a mark at the start enough signs from ASCII have to show what it is.
             other => saved(&text, other),
         };
-        match read_bytes(&bytes, InputSpec::default(), size) {
+        match read_bytes(&bytes, &InputSpec::default(), size) {
             Ok(file) => {
                 let written: Vec<_> = rows.iter().filter(|row| row.iter().any(|v| !v.is_empty())).cloned().collect();
                 prop_assert_eq!(shown(&file).1, written);
@@ -253,8 +255,8 @@ proptest! {
         header in prop_oneof![Just(Header::First), Just(Header::Absent), (0..9u32).prop_map(Header::In)],
     ) {
         let encoding = given.and_then(Encoding::named);
-        let spec = InputSpec { encoding, separator: None, header, is_list };
-        let answer = |size| read_bytes(&bytes, spec, size).map(|file| (shown(&file), file.notes));
+        let spec = InputSpec { encoding, header, is_list, ..InputSpec::default() };
+        let answer = |size| read_bytes(&bytes, &spec, size).map(|file| (shown(&file), file.notes));
         prop_assert_eq!(answer(size), answer(usize::MAX));
     }
 }

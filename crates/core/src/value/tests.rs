@@ -3,6 +3,14 @@ use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::string::ToString;
 
+fn read(text: &str) -> Option<Value> {
+    Value::read(Cell::written(text))
+}
+
+fn ways(one: &str, other: &str) -> Ways {
+    super::ways(Cell::written(one), Cell::written(other))
+}
+
 /// The number or date this text is in both notations, written in a way that is easy to compare.
 fn is_one(first: &str, second: &str) -> [[bool; 2]; 2] {
     let ways = ways(first, second);
@@ -109,7 +117,7 @@ fn a_code_is_not_a_number() {
         "$",
     ] {
         let is_number = |notation| {
-            Value::read(text).is_some_and(|v| v.kind() == ValueKind::Number && v.fits(notation))
+            read(text).is_some_and(|v| v.kind() == ValueKind::Number && v.fits(notation))
         };
         // `1,23` is a number with a decimal comma, and nothing else.
         let expected = [false, text == "1,23"];
@@ -120,9 +128,9 @@ fn a_code_is_not_a_number() {
 #[test]
 fn noise_after_fifteen_digits_is_no_difference_and_a_lost_digit_is() {
     let same = |one: &str, other: &str| {
-        let ways = ways(one, other);
-        assert_eq!(ways, super::ways(other, one), "{one} and {other}");
-        ways.has(0, 0)
+        let found = ways(one, other);
+        assert_eq!(found, ways(other, one), "{one} and {other}");
+        found.has(0, 0)
     };
     assert!(same("0.30000000000000004", "0.3"));
     assert!(same("0.7999999999999999", "0.8"));
@@ -136,7 +144,7 @@ fn noise_after_fifteen_digits_is_no_difference_and_a_lost_digit_is() {
     // Too long to be read. The text still tells that it is a number.
     let long = "0.".to_owned() + &"3".repeat(40);
     assert!(!same(&long, "0.333333333333333"));
-    assert!(Value::read(&long).is_some_and(|value| value.fits(0) && !value.is_unclear()));
+    assert!(read(&long).is_some_and(|value| value.fits(0) && !value.is_unclear()));
 }
 
 /// Every length a number can have here, with every count of digits that are left.
@@ -144,7 +152,7 @@ fn noise_after_fifteen_digits_is_no_difference_and_a_lost_digit_is() {
 fn any_count_of_last_digits_can_become_zeros() {
     const LONG: &str = "73918264551917364829115637482911564738";
     let is_cut = |long: &str, short: &str| {
-        let [long, short] = [long, short].map(|text| Value::read(text).expect("a number"));
+        let [long, short] = [long, short].map(|text| read(text).expect("a number"));
         long.is_cut(0, &short, 0)
     };
     for digits in 2..=LONG.len() {
@@ -177,7 +185,7 @@ fn any_count_of_last_digits_can_become_zeros() {
 fn money_belongs_to_the_number() {
     assert_eq!(is_one("5 z\u{142}", "PLN 5"), ALL);
     assert_eq!(is_one("5 EUR", "5 eur"), ALL);
-    let currency = |text| Value::read(text).and_then(|value| value.currency());
+    let currency = |text| read(text).and_then(|value| value.currency());
     assert_ne!(currency("5 z\u{142}"), currency("5 \u{20AC}"));
     assert_eq!(currency("5"), None);
 }
@@ -219,8 +227,74 @@ fn a_time_belongs_to_the_date() {
 }
 
 #[test]
+fn a_time_can_stand_alone() {
+    let same = |one: &str, other: &str| !ways(one, other).is_empty();
+    for text in ["15:30:00", "3:30 PM", "15:30:00.000", "03:30pm"] {
+        assert_eq!(is_one("15:30", text), ALL, "{text}");
+    }
+    assert!(same("8:05", "08:05"));
+    assert!(same("36:15", "36:15:00"));
+    assert!(same("100000:00", "100000:00:00"));
+    for (one, other) in [
+        ("15:30", "3:30"),
+        ("15:30", "1970-01-01 15:30"),
+        ("36:15", "12:15"),
+        ("36:15", "1970-01-02 12:15"),
+        ("10:00", "10"),
+    ] {
+        assert!(!same(one, other), "{one} and {other}");
+    }
+    for text in [
+        "007:15",
+        "15:3",
+        "15:60",
+        "15:30:60",
+        "10:00Z",
+        "10:00+02:00",
+        "36:15 PM",
+        "1:2:3",
+        ":30",
+        "15:",
+        "-1:30",
+        "1234567:00",
+        "192:168:10",
+    ] {
+        assert!(read(text).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn a_number_of_a_sheet_is_the_same_in_every_column() {
+    let sheet = |text| {
+        Value::read(Cell {
+            text,
+            kind: CellKind::Number,
+        })
+    };
+    let number = sheet("1.234").expect("a number");
+    assert!(!number.is_unclear());
+    let with = |text| {
+        let other = read(text).expect("a number");
+        [0, 1].map(|way| [0, 1].map(|of_sheet| number.ways(&other).has(of_sheet, way)))
+    };
+    // The other file has a point in the first case and a comma in the second one.
+    assert_eq!(with("1.234"), [[true; 2], [false; 2]]);
+    assert_eq!(with("1,234"), [[false; 2], [true; 2]]);
+    assert_eq!(number.decimals(), [3; 2]);
+    for text in ["1234", "-0.5", "1.5E-7", "1e+300", "0"] {
+        assert!(
+            sheet(text).is_some_and(|value| value.fits(0) && value.fits(1)),
+            "{text}"
+        );
+    }
+    for kind in [CellKind::Logical, CellKind::Error, CellKind::Formula] {
+        assert!(Value::read(Cell { text: "5", kind }).is_none());
+    }
+}
+
+#[test]
 fn what_is_not_in_the_calendar_is_not_a_date() {
-    let is_date = |text| Value::read(text).is_some_and(|v| v.kind() == ValueKind::Date);
+    let is_date = |text| read(text).is_some_and(|v| v.kind() == ValueKind::Date);
     for text in [
         "2024-02-29",
         "2000-02-29",

@@ -12,7 +12,7 @@ fn read(text: &str, header: Header) -> Result<File, ReadProblem> {
         header,
         ..InputSpec::default()
     };
-    read_bytes(text.as_bytes(), spec, 1 << 20)
+    read_bytes(text.as_bytes(), &spec, 1 << 20)
 }
 
 /// The names, and the rows with the line each of them starts in.
@@ -21,7 +21,7 @@ type Shown = (Vec<String>, Vec<(u32, String)>);
 fn shown(file: &File) -> Shown {
     let table = &file.table;
     let row = |row| {
-        let cells = (0..table.names().len()).map(|column| table.cell(column, row));
+        let cells = (0..table.names().len()).map(|column| table.text(column, row));
         (table.line(row), cells.collect::<Vec<_>>().join("|"))
     };
     (table.names().to_vec(), (0..table.rows()).map(row).collect())
@@ -168,7 +168,7 @@ fn a_column_left_out_is_no_difference() {
 /// Two files with one column would be lists, and a list has no column to leave out.
 #[test]
 fn leaving_out_the_only_column_leaves_nothing() {
-    let files = both([b"a\n1\n", b"a\n2\n"], InputSpec::default());
+    let files = both([b"a\n1\n", b"a\n2\n"], &InputSpec::default());
     let problems = finish(&files, &without(&["a"])).map(|outcome| outcome.differs());
     assert_eq!(problems, Err(vec![PlanProblem::NothingLeft]));
 }
@@ -186,9 +186,9 @@ proptest! {
         let line = u32::try_from(above.len()).expect("a few") + 1;
         let text: String = above.iter().flat_map(|line| [line, end]).collect::<String>() + &table;
         let spec = InputSpec { separator: Some(b','), ..InputSpec::default() };
-        let alone = read_bytes(table.as_bytes(), spec, size).map(|file| shown(&file));
+        let alone = read_bytes(table.as_bytes(), &spec, size).map(|file| shown(&file));
         let spec = InputSpec { header: Header::In(line), ..spec };
-        let below = read_bytes(text.as_bytes(), spec, size).map(|file| shown(&file));
+        let below = read_bytes(text.as_bytes(), &spec, size).map(|file| shown(&file));
         let moved = |line: u32, by: u32| line + by - 1;
         match (alone, below) {
             (Ok((names, mut rows)), below) => {

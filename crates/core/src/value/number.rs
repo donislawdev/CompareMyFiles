@@ -61,6 +61,17 @@ impl WrittenNumber {
         })
     }
 
+    /// The same number when it stands in a sheet. A program wrote it, always with a decimal point,
+    /// so `1.234` cannot be 1234 and it is one number whichever way its column is written.
+    pub fn of_sheet(self) -> Option<Self> {
+        let power = self.powers[0]?;
+        Some(Self {
+            powers: [Some(power); 2],
+            decimals: [self.decimals[0]; 2],
+            ..self
+        })
+    }
+
     pub const fn fits(&self, notation: usize) -> bool {
         self.powers[notation].is_some()
     }

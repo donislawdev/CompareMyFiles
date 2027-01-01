@@ -176,7 +176,7 @@ impl KeySearch {
             let same = others.filter(|pair| {
                 let one = of(self.asked, pair, row);
                 let other = of(self.asked.other(), pair, partner);
-                one == other || !ways(one, other).is_empty()
+                one.text == other.text || !ways(one, other).is_empty()
             });
             own + same.count()
         };

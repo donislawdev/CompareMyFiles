@@ -51,7 +51,7 @@ fn keys(outcome: &Outcome, near: &NearKey) -> [String; 2] {
         let row = near.example[side.index()] as usize;
         let table = &outcome.tables[side.index()];
         let key = outcome.plan.key.iter();
-        let cells: Vec<&str> = key.map(|pair| table.cell(pair.of(side), row)).collect();
+        let cells: Vec<&str> = key.map(|pair| table.text(pair.of(side), row)).collect();
         cells.join(", ")
     })
 }

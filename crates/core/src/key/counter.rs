@@ -29,7 +29,7 @@ pub fn counts_anew(tables: [&Table; 2], pair: ColumnPair) -> bool {
 }
 
 fn number(table: &Table, column: usize, row: usize) -> Option<u64> {
-    let cell = table.cell(column, row).trim();
+    let cell = table.text(column, row).trim();
     cell.strip_suffix('.').unwrap_or(cell).parse().ok()
 }
 

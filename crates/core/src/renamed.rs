@@ -10,7 +10,8 @@ use core::ops::Range;
 use crate::judge::{Judge, Judgement, hashes_of_values};
 use crate::sample::{hash_or_zero, spread};
 use crate::table::PairedColumn;
-use crate::{ColumnPair, Matches, Notation, Plan, Side, Step, Table};
+use crate::value::Ways;
+use crate::{Cell, ColumnPair, Matches, Notation, Plan, Side, Step, Table};
 
 /// Pairs of rows in which every column meets every other one.
 const LOOKED_AT: usize = 200;
@@ -65,12 +66,12 @@ impl RenamedSearch {
                 };
                 let table = tables[side.index()];
                 let seen = |&column: &usize| {
-                    let texts = rows.iter().map(|row| table.cell(column, of(row)));
-                    let texts: Vec<&str> = texts.collect();
+                    let cells = rows.iter().map(|row| table.cell(column, of(row)));
+                    let cells: Vec<Cell> = cells.collect();
                     let is_exact = plan.notation.exact;
                     Seen {
-                        values: (!is_exact).then(|| hashes_of_values(&texts)).flatten(),
-                        texts: texts.into_iter().map(hash_or_zero).collect(),
+                        values: (!is_exact).then(|| hashes_of_values(&cells)).flatten(),
+                        texts: cells.iter().map(|cell| hash_or_zero(cell.text)).collect(),
                     }
                 };
                 columns.iter().take(COLUMNS).map(seen).collect()
@@ -99,7 +100,7 @@ impl RenamedSearch {
                 let Some(pair) = self.waiting.next() else {
                     return Step::Done;
                 };
-                Stage::Judging(pair, Judge::new(false))
+                Stage::Judging(pair, Judge::new(Ways::ALL))
             }
             Stage::Judging(pair, mut judge) => {
                 let column = PairedColumn { tables, pair };
@@ -151,8 +152,11 @@ impl Renamed {
         for (row, partner) in rows.filter_map(|row| Some((row, matches.partner(row)?))) {
             let value = column.cell(Side::First, row);
             let other = column.cell(Side::Second, partner);
-            let is_empty = value.trim().is_empty() && other.trim().is_empty();
-            let is_same = || judgement.map_or(value == other, |judge| judge.is_same(value, other));
+            let is_empty = value.text.trim().is_empty() && other.text.trim().is_empty();
+            let is_same = || match judgement {
+                Some(judgement) => judgement.is_same(value, other),
+                None => value.text == other.text,
+            };
             self.rows += u64::from(!is_empty);
             self.same += u64::from(!is_empty && is_same());
         }

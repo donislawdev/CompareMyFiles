@@ -1,19 +1,13 @@
 use super::*;
-use crate::Encoding;
+use crate::Header;
 use proptest::prelude::*;
 
 /// A plain file, where the first row has the names of the columns.
-fn layout(separator: Option<u8>, skipped: u32) -> Layout {
-    Layout {
-        encoding: Encoding::named("utf-8").expect("known"),
-        guessed: false,
-        separator,
-        header: Header::First,
-        is_list: false,
-        skipped,
-        table_below: None,
-    }
-}
+const PLAIN: Rules = Rules {
+    header: Header::First,
+    is_list: false,
+    table_below: None,
+};
 
 /// Cuts the text into pieces of this many letters.
 fn read(text: &str, amount: usize) -> Result<(Table, Vec<Note>), ReadProblem> {
@@ -22,7 +16,7 @@ fn read(text: &str, amount: usize) -> Result<(Table, Vec<Note>), ReadProblem> {
     for piece in letters.chunks(amount) {
         reader.take(&piece.iter().collect::<String>())?;
     }
-    reader.finish(&layout(Some(b','), 0))
+    reader.finish(PLAIN)
 }
 
 fn lines(first: &[u32]) -> Lines {
@@ -39,7 +33,7 @@ fn rows(table: &Table) -> Vec<(u32, Vec<String>)> {
             table.line(r),
             columns
                 .clone()
-                .map(|c| table.cell(c, r).to_owned())
+                .map(|c| table.text(c, r).to_owned())
                 .collect(),
         )
     };
@@ -71,7 +65,7 @@ fn quotation_marks_and_line_ends() {
 #[test]
 fn a_mark_that_got_lost_is_named() {
     let (table, notes) = read("Id,Size\n1,\"5\" pipe\"\n2,\"6\"\n", 99).expect("correct");
-    assert_eq!(table.cell(1, 0), "5 pipe\"");
+    assert_eq!(table.text(1, 0), "5 pipe\"");
     assert_eq!(notes, [Note::TextAfterQuote(lines(&[2]))]);
 }
 
@@ -119,7 +113,7 @@ fn a_line_that_is_not_data_and_no_separator() {
                 .take(std::str::from_utf8(piece).expect("ASCII"))
                 .expect("small");
         }
-        let (table, notes) = reader.finish(&layout(None, 1)).expect("correct");
+        let (table, notes) = reader.finish(PLAIN).expect("correct");
         assert_eq!(
             (table.names(), rows(&table)),
             (&["Name".to_owned()][..], vec![row(3, &["a,b;c"])])

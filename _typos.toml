@@ -19,3 +19,6 @@ nmae = "nmae"
 versoin = "versoin"
 # Letters of a column, as Excel counts them.
 BA = "BA"
+# FALSE in Excel in Spanish, Italian, Portuguese, Swedish and other languages.
+falso = "falso"
+falsk = "falsk"

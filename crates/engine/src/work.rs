@@ -44,7 +44,7 @@ impl Comparison {
     /// Every reason why these settings do not fit these files, as far as names can tell.
     pub fn start(&self, spec: &CompareSpec) -> Result<Work, Refusal> {
         let files = [&self.first.table, &self.second.table];
-        let layouts = [self.first.layout, self.second.layout];
+        let layouts = [&self.first.layout, &self.second.layout];
         // The same bytes read in two ways are two different tables.
         let identical = self.identical && layouts[0] == layouts[1];
         let are_tables = spec.rows != RowsBy::default()

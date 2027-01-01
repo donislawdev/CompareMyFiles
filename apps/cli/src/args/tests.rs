@@ -10,7 +10,7 @@ fn compare(files: [&str; 2], key: &[&str]) -> Result<Request, Vec<Mistake>> {
     let key = key.iter().map(ToString::to_string).collect();
     Ok(Request::Compare(Box::new(Pair {
         files: files.map(OsString::from),
-        inputs: [InputSpec::default(); 2],
+        inputs: <[InputSpec; 2]>::default(),
         spec: CompareSpec {
             rows: RowsBy::Key(key),
             ..CompareSpec::default()
@@ -61,7 +61,8 @@ fn requests() {
 fn how_the_files_are_written() {
     let args = ["a", "--separator", ";", "b", "--encoding=second=latin2"];
     let inputs = pair(&args).expect("correct").inputs;
-    assert_eq!(inputs.map(|input| input.separator), [Some(b';'); 2]);
+    let separators = inputs.each_ref().map(|input| input.separator);
+    assert_eq!(separators, [Some(b';'); 2]);
     assert_eq!(
         inputs.map(|input| input.encoding.map(compare_engine::Encoding::name)),
         [None, Some("ISO-8859-2")]
@@ -331,7 +332,7 @@ proptest! {
             Just("--same-column".to_owned()), Just("--exact".to_owned()),
             Just("--decimal=point".to_owned()), Just("--dates=second=day-first".to_owned()),
             Just(LIST.to_owned()), Just("--items=both".to_owned()), Just("-".to_owned()),
-            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), Just(IN_ORDER.to_owned()), Just(IGNORE_COLUMN.to_owned()), Just("--ignore-column=".to_owned()), "--header-row=[a-z0-9=]{0,9}", Just("--header-row=second=none".to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
+            Just(IGNORE_CASE.to_owned()), Just(IGNORE_ZEROS.to_owned()), Just(IN_ORDER.to_owned()), Just(IGNORE_COLUMN.to_owned()), Just("--ignore-column=".to_owned()), "--header-row=[a-z0-9=]{0,9}", Just("--header-row=second=none".to_owned()), "--sheet=[a-z=]{0,9}", Just("--sheet=second=May".to_owned()), "--empty=[a-z -]{0,3}", "--tolerance=[0-9.,E+-]{0,4}",
         ],
         0..9,
     )) {
@@ -344,10 +345,9 @@ proptest! {
                     LIST, "--items=both", IGNORE_ZEROS, IN_ORDER, IGNORE_COLUMN,
                 ];
                 let is_option = |arg: &&String| {
+                    let with_value = ["--empty=", "--tolerance=", "--header-row=", "--sheet="];
                     options.contains(&arg.as_str())
-                        || arg.starts_with("--empty=")
-                        || arg.starts_with("--tolerance=")
-                        || arg.starts_with("--header-row=")
+                        || with_value.iter().any(|option| arg.starts_with(option))
                 };
                 let marks = args[..end].iter().filter(is_option).count() + usize::from(end < args.len());
                 prop_assert_eq!(words(&pair.files, &pair.spec) + marks, args.len());

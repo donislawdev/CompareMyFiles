@@ -39,7 +39,7 @@ impl Signs {
             for (row, sign) in rows.clone().zip(signs.iter_mut()) {
                 let cell = table.cell(pair.of(side), row);
                 let of_cell = match look {
-                    Look::Texts => hash(cell),
+                    Look::Texts => hash(cell.text),
                     Look::Values => outline(sides.plan, cell),
                 };
                 *sign = hash(&(*sign, of_cell));

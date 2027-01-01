@@ -10,6 +10,16 @@ files.
 - The command line compares two CSV files: `compare-my-files old.csv new.csv --key ID`. It says how
   many rows changed, how many are the same and how many only one of the files has. Rows are matched by
   the key, so their order does not matter, and columns by their names.
+- Excel workbooks can be compared too, XLSX and XLSM, with each other or with a CSV file:
+  `compare-my-files may.xlsx june.csv`. The values are compared, not the colours or the widths. A date is a
+  date however it is shown, and a number is the one in the cell, not the rounded one you see.
+- When more than one sheet has values, the program lists the sheets and asks you to choose with `--sheet May`.
+  Two sheets of one workbook can be compared as well: `--sheet first=May --sheet second=June`.
+- What is easy to miss in a workbook is named with its place: hidden sheets, rows and columns, merged cells,
+  and formulas saved without their results.
+- A number that is saved as text in one of the workbooks is said by its name. So is the `TRUE` of a workbook
+  next to the word that Excel has for it in another language, such as `PRAWDA` or `WAHR`.
+- Times without a day are compared as times, so `3:30 PM` and `15:30` are the same.
 - It compares two lists as well: `compare-my-files invited.txt came.txt`. You see which items are only in
   the first list, only in the second one, in both, and which are repeated and how many times. The order
   does not matter, and neither do capital letters or a space after an item. An item that repeats a
@@ -41,7 +51,7 @@ files.
   `--in-order`, and rows are matched by the order they stand in. One row more or one row less does not
   spoil the rest, also when it changes the balance in every row below. The result says how many rows only
   moved to another place, and when it is not sure which rows belong together.
-- The names of the columns do not have to be in the first line. For a report with a title above the table
+- The names of the columns do not have to be in the first row. For a report with a title above the table
   there is `--header-row 4`, and `--header-row none` is for a file without any names: its columns are called
   A, B, C, as in Excel, and its first row is compared too. When a file looks like one of these, the result
   says so and gives the option to add.

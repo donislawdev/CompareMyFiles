@@ -7,7 +7,7 @@ use compare_engine::{CompareSpec, Comparison, Outcome, Progress, Stop, Unbalance
 
 use crate::args::{Pair, STANDARD_INPUT};
 use crate::exit::Failure;
-use crate::{exit, load, say};
+use crate::{exit, fit, load, say};
 
 pub struct Answer {
     pub text: String,
@@ -27,9 +27,19 @@ pub fn compare(pair: &Pair) -> Result<Answer, Failure> {
             say::visible(&file.to_string_lossy())
         }
     });
-    let loaded = load::both(files, &names, pair.inputs)?;
-    let identical = loaded.identical;
+    let loaded = load::both(files, &names, &pair.inputs)?;
     let [first, second] = loaded.files;
+    let useless = fit::useless(&pair.inputs, [&first.layout, &second.layout]);
+    if !useless.is_empty() {
+        return Err(Failure {
+            code: exit::WRONG_ARGUMENTS,
+            text: say::useless(&names, &useless),
+        });
+    }
+    let tables = say::told_apart(&names, [&first.layout, &second.layout]);
+    // Who compares two sheets of one workbook knows that it is one file.
+    let identical = loaded.identical && tables == names;
+    let names = tables;
     let comparison = Comparison {
         first,
         second,
