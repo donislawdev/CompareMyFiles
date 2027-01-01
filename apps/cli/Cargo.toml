@@ -21,7 +21,7 @@ zip.workspace = true
 
 # Presses Ctrl+Break in a test.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_Console", "Win32_System_Threading"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_System_Console", "Win32_System_Threading"] }
 
 [lints]
 workspace = true
